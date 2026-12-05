@@ -84,10 +84,18 @@ public sealed class ItemBarReader
     readonly int _cellsUsed;
     readonly byte[] _cell = new byte[IconSet.Cells * IconSet.Cells * 3];
     bool[] _mask = [];
+    // Per slot of the current frame: the item found there (null: none) and the native right edge
+    // / top of its interior (NoSlot: no icon position measured).
+    const int NoSlot = int.MinValue;
+    readonly ItemDef?[] _slotDef;
+    readonly int[] _slotRight, _slotTop;
 
     public ItemBarReader(ItemsConfig config, IconSet icons, CountFont? font = null)
     {
         _c = config;
+        _slotDef = new ItemDef?[config.Slots];
+        _slotRight = new int[config.Slots];
+        _slotTop = new int[config.Slots];
         // The verified 1.0 digits from the config always count; the other sizes are rendered.
         _font = font ?? CountFont.Render(config.CountFontFace, config.CountFontMinHeight, config.CountFontMaxHeight, config.CountGlyphs);
         _icons = config.Items.SelectMany(d => d.Icons.Select(i =>
@@ -119,6 +127,8 @@ public sealed class ItemBarReader
 
         for (int k = 0; k < _c.Slots; k++)
         {
+            _slotDef[k] = null;
+            _slotRight[k] = NoSlot;
             // Nominal top-left of the slot's 28x28 interior.
             double left = cx + (_c.SlotLeft + _c.SlotPitch * k + 1) * s.X, top = frame.Height + (_c.SlotTop + 1) * s.Y;
             int best = -1, bestX = 0, bestY = 0;
@@ -140,7 +150,13 @@ public sealed class ItemBarReader
             {
                 // Kit-like but too far off: a kit with something drawn over it (no other slot
                 // content comes this close to the kit pictures).
-                if (def.Mark is not null && bestD <= _c.KitUncertainDistance) result.UncertainKits.Add(k);
+                if (def.Mark is not null && bestD <= _c.KitUncertainDistance)
+                {
+                    result.UncertainKits.Add(k);
+                    // Still a kit at this position: its count bounds the neighbours' counts.
+                    _slotRight[k] = bestX + (int)Math.Round(28 * s.X);
+                    _slotTop[k] = bestY;
+                }
                 else if (IsEmptySlot(frame, left, top, s, exact, search)) result.EmptySlots.Add(k);
                 continue;
             }
@@ -149,12 +165,18 @@ public sealed class ItemBarReader
                 // Potion kit: the type is the mark on the box.
                 SampleCells(frame, bestX, bestY, s, exact);
                 var potion = MarkType();
+                _slotRight[k] = bestX + (int)Math.Round(28 * s.X);
+                _slotTop[k] = bestY;
                 if (potion is null) { result.UncertainKits.Add(k); continue; }
                 def = potion;
             }
-            int right = bestX + (int)Math.Round(28 * s.X);
-            result.Found.Add(new FoundItem(def.Id, k, ReadCount(frame, right, bestY, s)));
+            _slotRight[k] = bestX + (int)Math.Round(28 * s.X);
+            _slotTop[k] = bestY;
+            _slotDef[k] = def;
         }
+        // Counts after all slots are placed: a long count may reach into the neighbour's area.
+        for (int k = 0; k < _c.Slots; k++)
+            if (_slotDef[k] is { } d) result.Found.Add(new FoundItem(d.Id, k, ReadCount(frame, k, s)));
         result.BarVisible = result.Found.Count > 0 || SlotFramesVisible(frame, s);
     }
 
@@ -271,13 +293,23 @@ public sealed class ItemBarReader
         return bestD <= _c.MarkMaxDistance && second - bestD >= _c.MarkMinMargin ? best : null;
     }
 
-    /// <summary>Reads the count whose right end sits at the icon's top-right (native pixels).</summary>
-    int? ReadCount(Frame f, int right, int top, HudScale s)
+    /// <summary>Reads slot k's count: right-aligned at the icon's top-right, up to CountMaxDigits
+    /// digits. A 5-digit count is wider than the slot interior and reaches the slot's left frame
+    /// line, where it may touch the left neighbour's count. Every digit (white run) belongs to the
+    /// slot whose right edge it ends at: slot k owns the runs ending in (right k-1, right k], right j =
+    /// the native x of slot j's interior right edge (its right frame line). Own digits end 2 px left
+    /// of it (1.0); a 5-digit neighbour starts at the gap between the frames or right of it, so its
+    /// first digit ends at least 3 px right of the boundary. A run that crosses a boundary (counts touching)
+    /// is split there. Digits are never taken from a neighbour.</summary>
+    int? ReadCount(Frame f, int k, HudScale s)
     {
-        int x0 = Math.Max(1, right - (int)Math.Ceiling(_c.CountBoxWidth * s.X)), x1 = Math.Min(f.Width - 2, right + 2);
+        int right = _slotRight[k], top = _slotTop[k];
+        int pitch = (int)Math.Round(_c.SlotPitch * s.X);
+        int lo = k > 0 && _slotRight[k - 1] != NoSlot ? _slotRight[k - 1] : right - pitch, hi = right;   // owned: lo+1 .. hi (native)
+        int x0 = Math.Max(1, lo - _font.MaxWidth), x1 = Math.Min(f.Width - 2, hi + _font.MaxWidth + 1);
         int y0 = Math.Max(1, top - 3), y1 = Math.Min(f.Height - 2, top + (int)Math.Round(_c.CountBoxHeight * s.Y));
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
-        if (w <= 0 || h < 6) return null;
+        if (w <= 0 || h < 6 || hi <= lo) return null;
         if (_mask.Length < w * h) _mask = new bool[w * h];
         var px = f.Pixels;
         int minY = h, maxY = -1;
@@ -287,35 +319,53 @@ public sealed class ItemBarReader
                 int i = ((y0 + y) * f.Width + x0 + x) * 4;
                 bool text = IsWhite(px, i) && Fence(px, i - 4) && Fence(px, i + 4) && Fence(px, i - f.Width * 4) && Fence(px, i + f.Width * 4);
                 _mask[y * w + x] = text;
-                if (text) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+                // Height from the slot's own columns only.
+                if (text && x0 + x > lo && x0 + x <= hi) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
             }
         int rows = maxY - minY + 1;
         if (!_font.Heights.Contains(rows)) return null;
 
         int value = 0, digits = 0, start = -1;
         if (_key.Length < rows * (_font.MaxWidth + 1)) _key = new char[rows * (_font.MaxWidth + 1)];
-        var key = _key.AsSpan();
-        var lookup = _font.Digits.GetAlternateLookup<ReadOnlySpan<char>>();
+        // Mask-relative boundaries.
+        int bLo = lo - x0, bHi = hi - x0;
         for (int x = 0; x <= w; x++)
         {
             bool any = false;
             if (x < w) for (int y = minY; y <= maxY; y++) any |= _mask[y * w + x];
             if (any) { if (start < 0) start = x; continue; }
             if (start < 0) continue;
-            int gw = x - start;
-            if (gw > _font.MaxWidth) return null;
-            int n = 0;
-            for (int y = minY; y <= maxY; y++)
-            {
-                for (int xx = start; xx < x; xx++) key[n++] = _mask[y * w + xx] ? '#' : '.';
-                if (y < maxY) key[n++] = '/';
-            }
-            if (!lookup.TryGetValue(key[..n], out int digit)) return null;
-            value = value * 10 + digit;
-            if (++digits > 4) return null;
+            // Run start .. x-1; cut where it crosses a slot boundary (touching counts).
+            int a = start, end = x - 1;
             start = -1;
+            while (a <= end)
+            {
+                int b = end;
+                if (a <= bLo && bLo < b) b = bLo;
+                else if (a <= bHi && bHi < b) b = bHi;
+                if (b > bLo && b <= bHi)
+                {
+                    if (b - a + 1 > _font.MaxWidth || !TryDigit(a, b, minY, maxY, w, out int digit)) return null;
+                    value = value * 10 + digit;
+                    if (++digits > _c.CountMaxDigits) return null;
+                }
+                a = b + 1;
+            }
         }
         return digits == 0 ? null : value;
+    }
+
+    /// <summary>The digit whose bitmap is mask columns a..b, rows minY..maxY.</summary>
+    bool TryDigit(int a, int b, int minY, int maxY, int w, out int digit)
+    {
+        var key = _key.AsSpan();
+        int n = 0;
+        for (int y = minY; y <= maxY; y++)
+        {
+            for (int xx = a; xx <= b; xx++) key[n++] = _mask[y * w + xx] ? '#' : '.';
+            if (y < maxY) key[n++] = '/';
+        }
+        return _font.Digits.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key[..n], out digit);
     }
 
     bool IsWhite(ReadOnlySpan<byte> px, int i) => px[i] >= _c.CountWhiteMin && px[i + 1] >= _c.CountWhiteMin && px[i + 2] >= _c.CountWhiteMin;

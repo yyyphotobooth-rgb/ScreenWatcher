@@ -156,8 +156,9 @@ public sealed record KillConfig(
 /// of the 14x14 grid) is at most IconMaxDistance. Potion kits: MarkCells ([rowFrom, rowTo, colFrom,
 /// colTo]) decide the type (see ItemBarReader); a kit-like slot up to KitUncertainDistance is
 /// "uncertain". Count digits: pure white (>= CountWhiteMin)
-/// pixels whose four neighbours are white or outline (<= CountDarkMax), in a box CountBoxWidth
-/// left of the icon's right edge; CountGlyphs holds the ten 8-row digit bitmaps seen at 1.0, and
+/// pixels whose four neighbours are white or outline (<= CountDarkMax), right-aligned to the icon's
+/// right edge, up to CountMaxDigits digits; each digit belongs to the slot whose right edge it ends
+/// at (neighbouring counts may touch); CountGlyphs holds the ten 8-row digit bitmaps seen at 1.0, and
 /// CountFontFace at character heights CountFontMinHeight..MaxHeight is rendered for other scales.
 /// The bar counts as visible when an icon was found or FrameMinRuns runs of FrameMinRun
 /// frame-blue pixels lie on one row at the slots' top edge.
@@ -169,7 +170,7 @@ public sealed record ItemsConfig(
     int StablePolls, int GoneStablePolls, string CropRegion, string LowMessage, string GoneMessage,
     int Slots, double SlotLeft, double SlotPitch, double SlotTop, int SearchPx, int SearchPxScaled,
     double IconMaxDistance, int[][] IconRows, int[] MarkCells, double MarkMaxDistance, double MarkMinMargin, double KitUncertainDistance,
-    int CountBoxWidth, int CountBoxHeight, int CountWhiteMin, int CountDarkMax, Dictionary<string, string[]> CountGlyphs,
+    int CountMaxDigits, int CountBoxHeight, int CountWhiteMin, int CountDarkMax, Dictionary<string, string[]> CountGlyphs,
     string CountFontFace, int CountFontMinHeight, int CountFontMaxHeight,
     int FrameMaxR, int[] FrameG, int[] FrameB, int FrameMinRun, int FrameMinRuns,
     ItemDef[] Items,
