@@ -31,8 +31,8 @@ Discord bot (Discord.Net, runs inside the app).
   `InventoryDetector.cs`: row "ช่องเก็บของเต็ม", phrase matched as Tahoma 12 px, latched until the
   row's "รีเซ็ต" button or Discord /reset). Buffs (`BuffDetector.cs`, one class, own config each):
   "บัพมอน 300 ตัว" (EXP card, blue winged emblem, detectors.json `expCard`, id kept from 1.2) and
-  "บัพจับมือ" (two hands, `handshake`); emblem top rows searched along the whole top buff bar;
-  "... ครบ 30/60 นาทีแล้ว" after 10 s absent; lines 2 and 3 of the kill row, own checkboxes,
+  "ใบฟ้า" (light blue card, `blueCard`, replaced the handshake buff in 1.4; old checkbox value migrated); emblem top rows searched along the whole top buff bar;
+  "บัพมอน 300 ตัว ครบ 30 นาทีแล้ว" / "ใบฟ้าหมดแล้ว" after 10 s absent; lines 2 and 3 of the kill row, own checkboxes,
   "ตอนนี้" มีบัพ / ไม่มีบัพ; not in the unreadable rule. Alert picture = buff bar only (`buffBar`:
   from x 250, 22 rows, right end follows the yellow countdown text).
   Occlusion rule (all HUD rows): "empty/low" only on a positive read (digits read confidently, an

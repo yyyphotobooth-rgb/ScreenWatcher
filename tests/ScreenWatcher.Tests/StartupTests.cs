@@ -71,7 +71,7 @@ public class StartupTests
             """);
         Assert.Equal(CollectMode.Auto, s.Collect);
         Assert.False(s.IsAlertEnabled("KILL300"));
-        Assert.True(s.IsAlertEnabled(AlertIds.Handshake));   // new in 1.3: missing = on
+        Assert.True(s.IsAlertEnabled(AlertIds.BlueCard));   // new since 1.3: missing = on
     }
 
     [Theory]

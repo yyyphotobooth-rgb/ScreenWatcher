@@ -9,23 +9,25 @@ using ScreenWatcher.UI;
 
 namespace ScreenWatcher.Tests;
 
-/// <summary>Buff rows on the kill row: "บัพมอน 300 ตัว" (EXP card, alert id expCard) and "บัพจับมือ"
-/// (handshake). Emblem search on the buff bar samples, the absent-for-10-s logic, the buff-bar-only
-/// alert picture, labels and the settings carried over from 1.2.</summary>
-public class BuffTests
+/// <summary>Buff rows on the kill row: "บัพมอน 300 ตัว" (EXP card, alert id expCard) and "ใบฟ้า"
+/// (blueCard). Emblem search on the buff bar samples, the absent-for-10-s logic, the buff-bar-only
+/// alert picture, labels and the settings carried over from 1.2 and 1.3.</summary>
+public class BuffTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     // Old sample: 1024x768 client at (1,8) of the screenshot; HUD 1.0; dark bar background.
-    // EXP card = 10th icon at x 476..495, handshake at x 356..375, icons y 1..20.
+    // EXP card = 10th icon at x 476..495, ใบฟ้า = 8th icon at x 428..447, icons y 1..20.
     const string Old = "from-chat/expcard_buffbar_full.png";
     const int OldX = 1, OldY = 8, OldW = 1024, OldH = 768, CardX = 476, CardY = 1;
     // New sample: native /ss, 1920x1080 client (HUD measured 1.00), bar drawn over the sky.
-    // Handshake = 5th icon at x 356..375 (template from x 357), EXP card = 8th icon at x 428.
+    // ใบฟ้า = 9th icon at x 452..471 (template from x 453), EXP card = 8th icon at x 428.
     const string New = "from-chat/buffbar_handshake_and_kill300_1920x1080.png";
-    const int NewW = 1920, NewH = 1080, NewHandX = 357, NewCardX = 428;
-    const int HandIconX = 356;
+    const int NewW = 1920, NewH = 1080, NewCardX = 428, NewBlueIconX = 452, OldBlueIconX = 428;
+    // Mac screenshot 1921x1087: client from y 3; ใบฟ้า = 7th icon at x 404, cursor on its lower edge.
+    const string Mac = "from-chat/buffbar_baifa_1920x1080.png";
+    const int MacY = 3, MacBlueIconX = 404;
     static readonly Color BarBackground = Color.FromArgb(0x13, 0x19, 0x1E);
     static readonly BuffConfig C = TestData.Config.ExpCard;
-    static readonly BuffConfig H = TestData.Config.Handshake;
+    static readonly BuffConfig B = TestData.Config.BlueCard;
 
     /// <summary>A sample's client area, optionally changed (mask, shift), optionally stretched by <paramref name="up"/>.</summary>
     static Frame Client(string file, int cx, int cy, int w, int h, Action<Graphics, Bitmap>? edit = null, double up = 1)
@@ -52,6 +54,8 @@ public class BuffTests
 
     static Frame OldClient(Action<Graphics, Bitmap>? edit = null, double up = 1) => Client(Old, OldX, OldY, OldW, OldH, edit, up);
     static Frame NewClient(Action<Graphics, Bitmap>? edit = null, double up = 1) => Client(New, 0, 0, NewW, NewH, edit, up);
+
+    static Frame MacClient(Action<Graphics, Bitmap>? edit = null, double up = 1) => Client(Mac, 0, MacY, NewW, NewH, edit, up);
 
     static void MaskCard(Graphics g, Bitmap _)
     {
@@ -80,7 +84,7 @@ public class BuffTests
     };
 
     static BuffMatcher CardMatcher() => new(C);
-    static BuffMatcher HandMatcher() => new(H);
+    static BuffMatcher BlueMatcher() => new(B);
     /// <summary>Same emblem with no limit: the best spot anywhere (how close a wrong icon gets).</summary>
     static double BestAnywhere(BuffConfig c, Frame f, HudScale s) => new BuffMatcher(c with { MaxDistance = 255 }).Find(f, s).Distance;
 
@@ -132,18 +136,32 @@ public class BuffTests
         Assert.True(dm > C.MaxDistance, $"masked distance {dm:F1}");
     }
 
-    // ---- Handshake on the old sample (it is there too, x 356) ----
+    // ---- ใบฟ้า on every buff bar sample ----
 
-    [Fact]
-    public void Old_sample_handshake_found_and_absent_when_masked()
+    public static TheoryData<string, int, double> BlueSamples => new()
     {
-        var (d, at) = HandMatcher().Find(OldClient(), HudScale.One);
-        Assert.True(d <= H.MaxDistance, $"distance {d:F1}");
-        Assert.Equal(new Point(NewHandX, 1), at);
-        var masked = OldClient(MaskIcon(HandIconX));
-        double best = BestAnywhere(H, masked, HudScale.One);
-        Assert.True(best > H.MaxDistance, $"best wrong spot {best:F1}");
-        Assert.True(CardMatcher().IsPresent(masked, HudScale.One), "EXP card must still be found");
+        { "old", OldBlueIconX, 1 }, { "old", OldBlueIconX, 1.3 }, { "old", OldBlueIconX, 1.5 },
+        { "new", NewBlueIconX, 1 }, { "new", NewBlueIconX, 1.3 }, { "new", NewBlueIconX, 1.5 },
+        { "mac", MacBlueIconX, 1 }, { "mac", MacBlueIconX, 1.3 }, { "mac", MacBlueIconX, 1.5 },
+    };
+
+    static Frame Sample(string name, Action<Graphics, Bitmap>? edit, double up) =>
+        name switch { "old" => OldClient(edit, up), "new" => NewClient(edit, up), _ => MacClient(edit, up) };
+
+    /// <summary>Found at its slot; with the icon masked no other icon (nor anything else along the
+    /// bar) comes near the limit. SYNTHETIC above 1.0: bilinear stretch of the 1.0 samples.</summary>
+    [Theory, MemberData(nameof(BlueSamples))]
+    public void Blue_card_found_and_absent_when_masked(string sample, int iconX, double up)
+    {
+        var scale = new HudScale(up, up);
+        var (d, at) = BlueMatcher().Find(Sample(sample, null, up), scale);
+        double best = BestAnywhere(B, Sample(sample, MaskIcon(iconX), up), scale);
+        output.WriteLine($"{sample} x{up}: found {d:F2} at {at}, masked best {best:F1}");
+        Assert.True(d <= B.MaxDistance, $"distance {d:F1}");
+        Assert.InRange(at.X, (iconX + 1) * up - 2, (iconX + 1) * up + 2);
+        if (up == 1) { Assert.Equal(new Point(iconX + 1, 1), at); Assert.True(d < 1, $"distance {d:F2}"); }
+        Assert.True(best > B.MaxDistance + 5, $"best wrong spot {best:F1}");
+        Assert.False(BlueMatcher().IsPresent(Sample(sample, MaskIcon(iconX), up), scale));
     }
 
     // ---- New 1920x1080 sample: both buffs ----
@@ -162,32 +180,32 @@ public class BuffTests
     public void New_sample_finds_both_buffs_at_their_slots()
     {
         var f = NewClient();
-        var (dh, ah) = HandMatcher().Find(f, HudScale.One);
-        Assert.True(dh <= H.MaxDistance, $"handshake distance {dh:F1}");
-        Assert.Equal(new Point(NewHandX, 1), ah);
+        var (dh, ah) = BlueMatcher().Find(f, HudScale.One);
+        Assert.True(dh <= B.MaxDistance, $"blue card distance {dh:F1}");
+        Assert.Equal(new Point(NewBlueIconX + 1, 1), ah);
         var (dc, ac) = CardMatcher().Find(f, HudScale.One);
         Assert.True(dc <= C.MaxDistance, $"card distance {dc:F1}");
         Assert.Equal(new Point(NewCardX, 1), ac);
     }
 
     [Fact]
-    public void New_sample_handshake_masked_is_absent_card_still_found()
+    public void New_sample_blue_card_masked_is_absent_card_still_found()
     {
-        var f = NewClient(MaskIcon(HandIconX));
-        double best = BestAnywhere(H, f, HudScale.One);
-        Assert.True(best > H.MaxDistance, $"best wrong spot {best:F1}");
-        Assert.False(HandMatcher().IsPresent(f, HudScale.One));
+        var f = NewClient(MaskIcon(NewBlueIconX));
+        double best = BestAnywhere(B, f, HudScale.One);
+        Assert.True(best > B.MaxDistance, $"best wrong spot {best:F1}");
+        Assert.False(BlueMatcher().IsPresent(f, HudScale.One));
         Assert.True(CardMatcher().IsPresent(f, HudScale.One));
     }
 
     [Fact]
-    public void New_sample_card_masked_is_absent_handshake_still_found()
+    public void New_sample_card_masked_is_absent_blue_card_still_found()
     {
         var f = NewClient(MaskIcon(NewCardX));
         double best = BestAnywhere(C, f, HudScale.One);
         Assert.True(best > C.MaxDistance, $"best wrong spot {best:F1}");
         Assert.False(CardMatcher().IsPresent(f, HudScale.One));
-        Assert.True(HandMatcher().IsPresent(f, HudScale.One));
+        Assert.True(BlueMatcher().IsPresent(f, HudScale.One));
     }
 
     [Theory]
@@ -198,32 +216,33 @@ public class BuffTests
         // SYNTHETIC: the only real sample is HUD 1.0, so scale > 1 is a bilinear stretch of it.
         var scale = new HudScale(up, up);
         var f = NewClient(up: up);
-        var (dh, _) = HandMatcher().Find(f, scale);
-        Assert.True(dh <= H.MaxDistance, $"handshake distance {dh:F1}");
+        var (dh, _) = BlueMatcher().Find(f, scale);
+        Assert.True(dh <= B.MaxDistance, $"blue card distance {dh:F1}");
         var (dc, _) = CardMatcher().Find(f, scale);
         Assert.True(dc <= C.MaxDistance, $"card distance {dc:F1}");
-        Assert.True(BestAnywhere(H, NewClient(MaskIcon(HandIconX), up), scale) > H.MaxDistance);
+        Assert.True(BestAnywhere(B, NewClient(MaskIcon(NewBlueIconX), up), scale) > B.MaxDistance);
         Assert.True(BestAnywhere(C, NewClient(MaskIcon(NewCardX), up), scale) > C.MaxDistance);
     }
 
     [Fact]
-    public void Handshake_crop_from_another_capture_matches()
+    public void Blue_card_crop_from_another_capture_matches()
     {
-        // samples/from-chat/handshake_icon_crop_26x20.png: a different moment ("35 นา"), icon at x 3.
-        var crop = TestData.ClientFrame("from-chat/handshake_icon_crop_26x20.png", 0, 0, 26, 20);
-        var (d, at) = HandMatcher().Find(crop, HudScale.One);
-        Assert.True(d <= H.MaxDistance, $"distance {d:F1}");
-        Assert.Equal(new Point(4, 0), at);
+        // samples/from-chat/baifa_icon_crop_42x35.png: a different moment ("4 ชม"), icon at (11,7).
+        // Searched on a frame with the icon at its bar height (y 1).
+        var crop = TestData.ClientFrame("from-chat/baifa_icon_crop_42x35.png", 0, 6, 42, 29);
+        var (d, at) = BlueMatcher().Find(crop, HudScale.One);
+        Assert.True(d < 1, $"distance {d:F1}");
+        Assert.Equal(new Point(12, 1), at);
     }
 
     // ---- Alert logic ----
 
     static readonly DateTime T0 = new(2026, 11, 20, 12, 0, 0);
 
-    public static TheoryData<string> Ids => [AlertIds.ExpCard, AlertIds.Handshake];
+    public static TheoryData<string> Ids => [AlertIds.ExpCard, AlertIds.BlueCard];
 
     static BuffDetector Detector(string id, HudReadings r) =>
-        id == AlertIds.ExpCard ? BuffDetector.ExpCard(TestData.Config, r) : BuffDetector.Handshake(TestData.Config, r);
+        id == AlertIds.ExpCard ? BuffDetector.ExpCard(TestData.Config, r) : BuffDetector.BlueCard(TestData.Config, r);
 
     [Theory, MemberData(nameof(Ids))]
     public void Flicker_shorter_than_limit_never_alerts(string id)
@@ -274,33 +293,33 @@ public class BuffTests
         Assert.True(det.Update(false, T0.AddSeconds(80)));
     }
 
-    /// <summary>Both detectors on the real 1920x1080 frames: the handshake disappears, then the card.
+    /// <summary>Both detectors on the real 1920x1080 frames: ใบฟ้า disappears, then the card.
     /// 9 s gap: nothing; at 10 s: exactly one alert each, with its own message and the buff bar crop.</summary>
     [Fact]
     public void New_sample_frames_raise_one_alert_each_after_10_s()
     {
         var both = NewClient();
-        var noHand = NewClient(MaskIcon(HandIconX));
-        var none = NewClient((g, b) => { MaskIcon(HandIconX)(g, b); MaskIcon(NewCardX)(g, b); });
+        var noBlue = NewClient(MaskIcon(NewBlueIconX));
+        var none = NewClient((g, b) => { MaskIcon(NewBlueIconX)(g, b); MaskIcon(NewCardX)(g, b); });
         var r = new HudReadings();
         var card = BuffDetector.ExpCard(TestData.Config, r);
-        var hand = BuffDetector.Handshake(TestData.Config, r);
+        var blue = BuffDetector.BlueCard(TestData.Config, r);
         var events = new List<WatchEvent>();
-        void Poll(Frame f, int s) { card.Process(f, HudScale.One, T0.AddSeconds(s), events); hand.Process(f, HudScale.One, T0.AddSeconds(s), events); }
+        void Poll(Frame f, int s) { card.Process(f, HudScale.One, T0.AddSeconds(s), events); blue.Process(f, HudScale.One, T0.AddSeconds(s), events); }
 
         Poll(both, 0);
         Assert.Equal("มีบัพ", r.Get(AlertIds.ExpCard).Text);
-        Assert.Equal("มีบัพ", r.Get(AlertIds.Handshake).Text);
-        for (int s = 1; s <= 9; s++) Poll(noHand, s);       // handshake gone 1..9: 8 s
+        Assert.Equal("มีบัพ", r.Get(AlertIds.BlueCard).Text);
+        for (int s = 1; s <= 9; s++) Poll(noBlue, s);       // ใบฟ้า gone 1..9: 8 s
         Poll(both, 10);                                     // seen again: wait restarts
-        for (int s = 11; s <= 20; s++) Poll(noHand, s);     // gone 11..20: 9 s
+        for (int s = 11; s <= 20; s++) Poll(noBlue, s);     // gone 11..20: 9 s
         Assert.Empty(events);
-        Assert.Equal("ไม่มีบัพ", r.Get(AlertIds.Handshake).Text);
+        Assert.Equal("ไม่มีบัพ", r.Get(AlertIds.BlueCard).Text);
         Assert.Equal("มีบัพ", r.Get(AlertIds.ExpCard).Text);
-        Poll(noHand, 21);                                   // 10 s
+        Poll(noBlue, 21);                                   // 10 s
         var e = Assert.Single(events);
-        Assert.Equal(AlertIds.Handshake, e.AlertId);
-        Assert.Equal("บัพจับมือ ครบ 60 นาทีแล้ว", e.Message);
+        Assert.Equal(AlertIds.BlueCard, e.AlertId);
+        Assert.Equal("ใบฟ้าหมดแล้ว", e.Message);
         for (int s = 22; s <= 31; s++) Poll(none, s);       // card gone 22..31: 9 s
         Assert.Single(events);
         Poll(none, 32);                                     // 10 s
@@ -356,14 +375,14 @@ public class BuffTests
     {
         var row = AlertRowCatalog.Get(AlertIds.Kill300);
         Assert.Equal("ยิงมอนครบ 300 ตัว", row.Label);
-        Assert.Equal([new SubLine("expCard", "บัพมอน 300 ตัว"), new SubLine("handshake", "บัพจับมือ")], row.Subs!);
+        Assert.Equal([new SubLine("expCard", "บัพมอน 300 ตัว"), new SubLine("blueCard", "ใบฟ้า")], row.Subs!);
         Assert.Equal(108, row.Height);                      // three lines of 36
         Assert.Equal("บัพมอน 300 ตัว ครบ 30 นาทีแล้ว", C.Message);
-        Assert.Equal("บัพจับมือ ครบ 60 นาทีแล้ว", H.Message);
+        Assert.Equal("ใบฟ้าหมดแล้ว", B.Message);
         Assert.Equal("มีบัพ", BuffDetector.HaveText);
         Assert.Equal("ไม่มีบัพ", BuffDetector.NoneText);
         Assert.Equal(10, C.AbsentSeconds);
-        Assert.Equal(10, H.AbsentSeconds);
+        Assert.Equal(10, B.AbsentSeconds);
     }
 
     [Theory]
@@ -371,7 +390,7 @@ public class BuffTests
     [InlineData(true)]
     public void Settings_from_1_2_keep_exp_card_checkbox(bool saved)
     {
-        // A 1.2 settings.json (EXP card line was "บัตร exp ครบ 30 นาที", same id "expCard"; no handshake yet).
+        // A 1.2 settings.json (EXP card line was "บัตร exp ครบ 30 นาที", same id "expCard"; no third line yet).
         string dir = Path.Combine(Path.GetTempPath(), "sw-buff-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -383,20 +402,42 @@ public class BuffTests
                 """);
             var s = AppSettings.Load(path);
             Assert.Equal(saved, s.IsAlertEnabled(AlertIds.ExpCard));
-            Assert.True(s.IsAlertEnabled(AlertIds.Handshake));   // new line: default on
-            s.SetAlertEnabled(AlertIds.Handshake, false);
+            Assert.True(s.IsAlertEnabled(AlertIds.BlueCard));   // new line: default on
+            s.SetAlertEnabled(AlertIds.BlueCard, false);
             s.Save(path);
             var again = AppSettings.Load(path);
             Assert.Equal(saved, again.IsAlertEnabled(AlertIds.ExpCard));
-            Assert.False(again.IsAlertEnabled(AlertIds.Handshake));
+            Assert.False(again.IsAlertEnabled(AlertIds.BlueCard));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("\"handshake\": false", false)]
+    [InlineData("\"handshake\": true", true)]
+    [InlineData("\"Handshake\": false", false)]
+    [InlineData("\"handshake\": true, \"blueCard\": false", false)]   // a value for the new line wins
+    [InlineData("\"kill300\": true", true)]                              // never saved: default on
+    public void Settings_from_1_3_move_handshake_checkbox_to_blue_card(string alerts, bool expected)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "sw-buff-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, $$"""{ "AlertsEnabled": { "expCard": false, {{alerts}} } }""");
+            var s = AppSettings.Load(path);
+            Assert.Equal(expected, s.IsAlertEnabled(AlertIds.BlueCard));
+            Assert.False(s.IsAlertEnabled(AlertIds.ExpCard));
+            Assert.False(s.AlertsEnabled.ContainsKey("handshake"));
+            s.Save(path);
+            Assert.Equal(expected, AppSettings.Load(path).IsAlertEnabled(AlertIds.BlueCard));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]
     public void Not_watched_by_unreadable_rule()
     {
         Assert.DoesNotContain(TestData.Config.Unreadable.Rows, r => r[0] == AlertIds.ExpCard);
-        Assert.DoesNotContain(TestData.Config.Unreadable.Rows, r => r[0] == AlertIds.Handshake);
+        Assert.DoesNotContain(TestData.Config.Unreadable.Rows, r => r[0] == AlertIds.BlueCard);
     }
 }

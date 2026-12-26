@@ -71,6 +71,8 @@ public sealed class AppSettings
             {
                 var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new();
                 s.AlertsEnabled = IgnoreCase(s.AlertsEnabled);
+                // Before 1.4 this line was the handshake buff: keep the user's choice for it.
+                if (s.AlertsEnabled.Remove("handshake", out bool on)) s.AlertsEnabled.TryAdd(AlertIds.BlueCard, on);
                 s.Thresholds = IgnoreCase(s.Thresholds);
                 s.WatchRight = IgnoreCase(s.WatchRight);
                 return s;
@@ -133,8 +135,9 @@ public static class AlertIds
     /// <summary>Sub-alert on the kill row: the EXP card buff ("บัพมอน 300 ตัว") left the buff bar.
     /// Id kept from 1.2 (was "บัตร exp ครบ 30 นาที") so the saved on/off carries over.</summary>
     public const string ExpCard = "expCard";
-    /// <summary>Third line of the kill row: the handshake buff ("บัพจับมือ") left the buff bar.</summary>
-    public const string Handshake = "handshake";
+    /// <summary>Third line of the kill row: the blue card buff ("ใบฟ้า") left the buff bar. Took the
+    /// place of the handshake buff in 1.4; its saved on/off moves over (<see cref="AppSettings.Load"/>).</summary>
+    public const string BlueCard = "blueCard";
     public const string InventoryFull = "inventoryFull";
     public const string LevelUp = "levelUp";
     public const string ExpStall = "expStall";

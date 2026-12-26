@@ -5,7 +5,7 @@ using ScreenWatcher.Imaging;
 namespace ScreenWatcher.Detection.Hud;
 
 /// <summary>
-/// Finds a buff's emblem (EXP card: blue winged emblem; handshake: two hands) anywhere along the top
+/// Finds a buff's emblem (EXP card: blue winged emblem; ใบฟ้า: light blue with sparkles) anywhere along the top
 /// buff bar (its slot moves as other buffs come and go). Only the emblem's top part is compared (the countdown text covers the lower
 /// half of every buff icon). The emblem (1.0 layout) is resampled once per HUD scale; matching is
 /// the mean colour difference per channel at every x and a few rows around the bar's y, with an
@@ -132,7 +132,7 @@ public static class BuffBar
 
 /// <summary>
 /// A timed buff's alert (second/third line of the kill row): "บัพมอน 300 ตัว ครบ 30 นาทีแล้ว" (EXP card)
-/// and "บัพจับมือ ครบ 60 นาทีแล้ว" (handshake). Once the buff was seen, it fires once when it has been
+/// and "ใบฟ้าหมดแล้ว" (blue card). Once the buff was seen, it fires once when it has been
 /// absent for AbsentSeconds of continuous polls (any poll that sees it restarts the wait: cursor over
 /// the icon, flicker). Re-arms only when the buff is seen again. "ตอนนี้": มีบัพ / ไม่มีบัพ. Not part
 /// of the "อ่านค่าไม่ได้" rule (no buff is a normal state).
@@ -161,7 +161,7 @@ public sealed class BuffDetector : IHudDetector, IArmedState
     }
 
     public static BuffDetector ExpCard(WatcherConfig config, HudReadings readings) => new(AlertIds.ExpCard, config.ExpCard, config.BuffBar, readings);
-    public static BuffDetector Handshake(WatcherConfig config, HudReadings readings) => new(AlertIds.Handshake, config.Handshake, config.BuffBar, readings);
+    public static BuffDetector BlueCard(WatcherConfig config, HudReadings readings) => new(AlertIds.BlueCard, config.BlueCard, config.BuffBar, readings);
 
     public string AlertId => _id;
     public BuffMatcher Matcher => _matcher;

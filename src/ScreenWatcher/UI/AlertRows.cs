@@ -38,9 +38,9 @@ public static class AlertRowCatalog
         new(AlertIds.HpPotions, "ยาเลือดเหลือ", Implemented: true, "ชิ้น", 5, SideChooser: true),
         new(AlertIds.ShieldPotions, "ยาเกราะเหลือ", Implemented: true, "ชิ้น", 5, SideChooser: true),
         new(AlertIds.SpPotions, "ยา SP เหลือ", Implemented: true, "ชิ้น", 5, SideChooser: true),
-        // Lines 2 and 3: the EXP card buff / the handshake buff left the buff bar ("ตอนนี้": มีบัพ / ไม่มีบัพ).
+        // Lines 2 and 3: the EXP card buff / the ใบฟ้า buff left the buff bar ("ตอนนี้": มีบัพ / ไม่มีบัพ).
         new(AlertIds.Kill300, "ยิงมอนครบ 300 ตัว", Implemented: true,
-            Subs: [new(AlertIds.ExpCard, "บัพมอน 300 ตัว"), new(AlertIds.Handshake, "บัพจับมือ")]),
+            Subs: [new(AlertIds.ExpCard, "บัพมอน 300 ตัว"), new(AlertIds.BlueCard, "ใบฟ้า")]),
         // War pillars: one alert per pillar at N minutes left. "ตอนนี้": every timer left to right
         // ("00:15 · 00:42"; "00:15 +1" when they do not fit), ไม่มี, or ? (tooltip over a panel).
         new(AlertIds.WarPillar, "เสาวอ แจ้งเมื่อเหลือ", Implemented: true, "นาที", 10, MaxThreshold: 120, MinThreshold: 1, NowWidth: 118),

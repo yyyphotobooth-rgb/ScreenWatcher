@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ScreenWatcher.Config;
 
 /// <summary>All tunable values. Loaded from detectors.json (the single source of truth).</summary>
-public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, AmmoConfig Ammo, FuelConfig Fuel, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, QuestPanelConfig QuestPanel, InventoryConfig Inventory, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig Handshake, BuffBarConfig BuffBar)
+public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, AmmoConfig Ammo, FuelConfig Fuel, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, QuestPanelConfig QuestPanel, InventoryConfig Inventory, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar)
 {
     public const string FileName = "detectors.json";
 
@@ -253,7 +253,7 @@ public sealed record ExpTestConfig(
 public sealed record TextInk(int[] Min, int[] Max, int OutlineMax);
 
 /// <summary>A timed buff on the top buff bar (Detection/Hud/BuffDetector.cs): "expCard" (บัพมอน 300 ตัว)
-/// and "handshake" (บัพจับมือ). Emblem = the buff icon's top part (hex RGB rows, 1.0 layout) whose
+/// and "blueCard" (ใบฟ้า). Emblem = the buff icon's top part (hex RGB rows, 1.0 layout) whose
 /// top edge is at EmblemTop; it is searched at every x from SearchLeft and +-SearchY rows
 /// (SearchYScaled on a stretched HUD) and found when the mean colour difference per channel is at
 /// most MaxDistance. The alert fires once the buff, seen earlier, is absent for AbsentSeconds;
