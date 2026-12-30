@@ -8,8 +8,8 @@ namespace ScreenWatcher.GunSwap;
 public enum Gun { Unknown, Blue, Yellow }
 
 /// <summary>What one frame shows. <c>OtherAt</c>: client point to double-click for the gun that is not
-/// equipped (null: not seen in the grid, or the equipped gun is unknown).</summary>
-public readonly record struct InventoryView(bool Visible, Gun Equipped, Point? OtherAt, Rectangle Window);
+/// equipped (null: not seen in the grid, or the equipped gun is unknown). <c>Grid</c>: middle of the item grid.</summary>
+public readonly record struct InventoryView(bool Visible, Gun Equipped, Point? OtherAt, Rectangle Window, Point Grid = default);
 
 /// <summary>
 /// Finds the game's INVENTORY window anywhere on the frame (title text, else its SPI / WP label, else a
@@ -26,15 +26,20 @@ public sealed class InventoryReader
     HudScale _scale = new(double.NaN, double.NaN);
     Mask _title = null!, _spi = null!, _wp = null!;
     Icon _blue = null!, _yellow = null!;
+    Icon? _card;
     Point? _last;   // where the window was on the last frame that showed it
 
     /// <summary>Whole-frame searches done so far (~15 ms after a drag, ~140 ms when the window is closed;
     /// a read at the remembered place takes ~0.05 ms).</summary>
     public int Searches { get; private set; }
 
-    public InventoryReader(GunSwapConfig config)
+    readonly AutoBuffConfig? _buff;
+
+    /// <param name="buff">Also build the บัพมอน card's picture (<see cref="FindCard"/>).</param>
+    public InventoryReader(GunSwapConfig config, AutoBuffConfig? buff = null)
     {
         _c = config;
+        _buff = buff;
         Prepare(HudScale.One);
     }
 
@@ -62,7 +67,22 @@ public sealed class InventoryReader
         var w = _c.WindowRect;
         var window = Rectangle.Intersect(new Rectangle(0, 0, frame.Width, frame.Height),
             new Rectangle(origin.X + Sx(w[0]), origin.Y + Sy(w[1]), _scale.SizeX(w[2]), _scale.SizeY(w[3])));
-        return new(true, gun, other, window);
+        var middle = SlotAt(origin, _c.GridAt, _c.GridColumns / 2, _c.GridRows / 2);
+        return new(true, gun, other, window, middle);
+    }
+
+    /// <summary>Where to double-click the บัพมอน card in the window the last <see cref="Read"/> found; null: not in view.</summary>
+    public Point? FindCard(Frame frame)
+    {
+        if (_last is not { } origin || _card is not { } card) return null;
+        for (int r = 0; r < _c.GridRows; r++)
+            for (int k = 0; k < _c.GridColumns; k++)
+            {
+                var slot = SlotAt(origin, _c.GridAt, k, r);
+                if (Distance(frame, card, slot, _buff!.CardMaxDistance) <= _buff.CardMaxDistance)
+                    return new Point(slot.X + _scale.SizeX(_c.ClickAt[0]), slot.Y + _scale.SizeY(_c.ClickAt[1]));
+            }
+        return null;
     }
 
     int Sx(int v) => (int)Math.Round(v * _scale.X);
@@ -154,16 +174,16 @@ public sealed class InventoryReader
 
     Gun GunAt(Frame f, Point slot)
     {
-        double blue = Distance(f, _blue, slot), yellow = Distance(f, _yellow, slot);
+        double blue = Distance(f, _blue, slot, _c.MaxDistance), yellow = Distance(f, _yellow, slot, _c.MaxDistance);
         if (Math.Min(blue, yellow) > _c.MaxDistance) return Gun.Unknown;
         return blue < yellow ? Gun.Blue : Gun.Yellow;
     }
 
     /// <summary>Mean colour difference per channel at the best position (1 px slack, 2 on a stretched HUD).</summary>
-    double Distance(Frame f, Icon t, Point at)
+    double Distance(Frame f, Icon t, Point at, double limit)
     {
         int slack = Scaled ? 2 : 1;
-        long best = (long)(_c.MaxDistance * 3 * t.Used) + 1;
+        long best = (long)(limit * 3 * t.Used) + 1;
         bool found = false;
         var px = f.Pixels;
         int stride = f.Width * 4;
@@ -197,6 +217,7 @@ public sealed class InventoryReader
         _wp = BuildMask(_c.Wp);
         _blue = BuildIcon(_c.Blue);
         _yellow = BuildIcon(_c.Yellow);
+        if (_buff is not null) _card = BuildIcon(_buff.Card, _buff.CardFromRow);
     }
 
     Mask BuildMask(string[] rows)
@@ -217,7 +238,7 @@ public sealed class InventoryReader
         return new Mask(tw, th, [.. text], [.. rest], probe, beside);
     }
 
-    Icon BuildIcon(string[] rows)
+    Icon BuildIcon(string[] rows, int fromRow = 0)
     {
         int w = rows[0].Length / 6, h = rows.Length, tw = _scale.SizeX(w), th = _scale.SizeY(h);
         var rgb = new byte[tw * th * 3];
@@ -227,7 +248,7 @@ public sealed class InventoryReader
             {
                 for (int c = 0; c < 3; c++)
                     rgb[(y * tw + x) * 3 + c] = (byte)Math.Round(Sample(x, y, tw, th, w, h, (i, j) => Convert.ToByte(rows[j].Substring((i * 3 + c) * 2, 2), 16)));
-                use[y * tw + x] = !(x < Math.Ceiling(_c.LockFrom[0] * _scale.X) && y >= Math.Floor(_c.LockFrom[1] * _scale.Y));
+                use[y * tw + x] = y >= Math.Ceiling(fromRow * _scale.Y) && !(x < Math.Ceiling(_c.LockFrom[0] * _scale.X) && y >= Math.Floor(_c.LockFrom[1] * _scale.Y));
             }
         return new Icon(tw, th, rgb, use, use.Count(u => u));
     }

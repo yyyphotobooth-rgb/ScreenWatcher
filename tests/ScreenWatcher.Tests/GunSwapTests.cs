@@ -28,6 +28,8 @@ public class GunSwapTests
         public Action? Clicked;
         public bool DoubleClick(IntPtr game, Point client) { if (ClickWorks) { Clicks.Add(client); Clicked?.Invoke(); } return ClickWorks; }
         public bool PressInventoryKey(IntPtr game) { KeyPresses++; return true; }
+        public bool PressSlotKey(IntPtr game, int slot) => throw new InvalidOperationException("gun swap never presses a slot key");
+        public bool Wheel(IntPtr game, Point client, int notches) => throw new InvalidOperationException("gun swap never scrolls");
     }
 
     static Bitmap Shot(string file) => new(Path.Combine(TestData.SamplesDir, file));

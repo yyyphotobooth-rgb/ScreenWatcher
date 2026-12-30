@@ -57,7 +57,7 @@ public sealed class DiagnosticsTests : IDisposable
     {
         var clock = new DateTimeOffset(T0, TimeSpan.FromHours(7));
         var j = new Journal(Path.Combine(_tmp, "journal"), 1024 * 1024, clock: () => clock);
-        j.Write("alert", ("id", "a1"), ("row", "fuelLow"), ("value", "~10%"), ("threshold", 10), ("result", "sent"),
+        j.Write("alert", ("id", "a1"), ("row", "fuelBottles"), ("value", "10"), ("threshold", 10), ("result", "sent"),
             ("evidence", new[] { "2026-11-18/x.jpg" }));
         clock = clock.AddDays(1);
         j.Write("note", ("text", "line1\nline2 \"quoted\""), ("rows", new Dictionary<string, string> { ["kill300"] = "291" }));
@@ -123,13 +123,13 @@ public sealed class DiagnosticsTests : IDisposable
     [Fact]
     public void Row_statistics_count_polls_reads_unknowns_and_min_max_per_clock_hour()
     {
-        var s = new RowStats(["fuelLow", "kill300", "ammoBox"]);
+        var s = new RowStats(["fuelBottles", "kill300", "ammoBox"]);
         string[][] polls =
         [
-            ["~40%", "250", "12"],
+            ["40", "250", "12"],
             ["?", "251", "หมด"],
-            [">90%", "—", "?"],
-            ["~20%", "260", "7"],
+            ["90", "—", "?"],
+            ["20", "260", "7"],
         ];
         for (int i = 0; i < polls.Length; i++)
         {
@@ -138,8 +138,8 @@ public sealed class DiagnosticsTests : IDisposable
         }
         var done = s.BeginPoll(T0.AddHours(1));
         Assert.NotNull(done);
-        var fuel = done!.Single(h => h.Row == "fuelLow");
-        Assert.Equal(new RowHour(T0, "fuelLow", 4, 3, 1, 20, 90), fuel);
+        var fuel = done!.Single(h => h.Row == "fuelBottles");
+        Assert.Equal(new RowHour(T0, "fuelBottles", 4, 3, 1, 20, 90), fuel);
         Assert.Equal(new RowHour(T0, "kill300", 4, 3, 0, 250, 260), done.Single(h => h.Row == "kill300"));
         Assert.Equal(new RowHour(T0, "ammoBox", 4, 3, 1, 0, 12), done.Single(h => h.Row == "ammoBox"));
 
@@ -153,13 +153,13 @@ public sealed class DiagnosticsTests : IDisposable
     public void Hub_writes_hourly_row_records_from_the_live_readings()
     {
         var (hub, readings, root) = MakeHub(_ => new MissCapture(GameState.NotFound, T0, null, 0, 0, HudScale.One, []));
-        readings["fuelLow"] = "~30%";
+        readings["fuelBottles"] = "30";
         hub.OnPolled(T0.AddMinutes(1));
-        readings["fuelLow"] = "?";
+        readings["fuelBottles"] = "?";
         hub.OnPolled(T0.AddMinutes(2));
         hub.OnPolled(T0.AddHours(1).AddMinutes(1)); // next hour: the first hour is written
         var rows = Records(root).Where(r => r.GetProperty("type").GetString() == "row_hour").ToList();
-        var fuel = rows.Single(r => r.GetProperty("row").GetString() == "fuelLow");
+        var fuel = rows.Single(r => r.GetProperty("row").GetString() == "fuelBottles");
         Assert.Equal("2026-11-18T12:00", fuel.GetProperty("hour").GetString());
         Assert.Equal(2, fuel.GetProperty("polls").GetInt32());
         Assert.Equal(1, fuel.GetProperty("reads").GetInt32());
@@ -181,7 +181,7 @@ public sealed class DiagnosticsTests : IDisposable
             new Journal(jroot, 20 * 1024 * 1024, scrub.Scrub, () => new DateTimeOffset(T0)),
             new EvidenceStore(eroot, 200L * 1024 * 1024, 90),
             id => readings.GetValueOrDefault(id, "—"),
-            id => id == AlertIds.FuelLow ? 10 : null,
+            id => id == AlertIds.FuelBottles ? 10 : null,
             () => capture(calls++),
             AlertRowIds);
         hub.Evidence.Start();
@@ -198,10 +198,10 @@ public sealed class DiagnosticsTests : IDisposable
         var (hub, readings, root) = MakeHub(_ => throw new InvalidOperationException());
         hub.SaveEvidence = true;
         var frame = Noise(1600, 1024);
-        readings[AlertIds.FuelLow] = "~10%";
+        readings[AlertIds.FuelBottles] = "10";
         var crop = new Rectangle(0, 24, 192, 164);
-        var fuel = new WatchEvent(WatchEventKind.Hud, "น้ำมันเหลือ 10%", T0, AlertIds.FuelLow, crop);
-        var msg = new AlertMessage(AlertIds.FuelLow, "น้ำมันเหลือ 10%", null, null, T0);
+        var fuel = new WatchEvent(WatchEventKind.Hud, "ขวดน้ำมันเหลือ 10", T0, AlertIds.FuelBottles, crop);
+        var msg = new AlertMessage(AlertIds.FuelBottles, "ขวดน้ำมันเหลือ 10", null, null, T0);
         string id = hub.OnAlert(fuel, frame, AlertResults.Pending, msg);
         hub.OnAlertCompleted(msg, ok: true);
         hub.OnAlert(new WatchEvent(WatchEventKind.Death, "ตายแล้ว", T0.AddSeconds(5)), frame, AlertResults.RowDisabled, null);
@@ -213,12 +213,12 @@ public sealed class DiagnosticsTests : IDisposable
         Assert.Equal(3, alerts.Count);
         var a = alerts[0];
         Assert.Equal(id, a.GetProperty("id").GetString());
-        Assert.Equal("fuelLow", a.GetProperty("row").GetString());
-        Assert.Equal("~10%", a.GetProperty("value").GetString());
+        Assert.Equal("fuelBottles", a.GetProperty("row").GetString());
+        Assert.Equal("10", a.GetProperty("value").GetString());
         Assert.Equal(10, a.GetProperty("threshold").GetInt32());
         Assert.Equal("pending", a.GetProperty("result").GetString());
         var files = a.GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!).ToList();
-        Assert.Equal(["2026-11-18/120000_000_fuelLow_full.jpg", "2026-11-18/120000_000_fuelLow_crop.png"], files);
+        Assert.Equal(["2026-11-18/120000_000_fuelBottles_full.jpg", "2026-11-18/120000_000_fuelBottles_crop.png"], files);
         using (var full = new Bitmap(Path.Combine(_tmp, "evidence", files[0]))) Assert.Equal(new Size(1600, 1024), full.Size);
         using (var c = new Bitmap(Path.Combine(_tmp, "evidence", files[1]))) Assert.Equal(crop.Size, c.Size);
 
@@ -326,11 +326,11 @@ public sealed class DiagnosticsTests : IDisposable
         var frame = Noise(1600, 1024);
         for (int k = 0; k < 10; k++) ring.Push(frame, HudScale.One, T0.AddSeconds(k));
         var (hub, readings, root) = MakeHub(_ => CaptureWithFrame(ring, frame));
-        readings[AlertIds.FuelLow] = "~8%";
+        readings[AlertIds.FuelBottles] = "8";
         readings[AlertIds.Kill300] = "297";
         var outcomes = new List<string>();
         var h = new MissCommandHandler(hub.RecordMiss, () => 42UL, outcomes.Add);
-        var i = new FakeInteraction("miss", 42, "fuel was 8% and nothing came");
+        var i = new FakeInteraction("miss", 42, "fuel was 8 and nothing came");
 
         Assert.True(await h.HandleAsync(i));
         Assert.True(hub.Evidence.WaitIdle(TimeSpan.FromSeconds(20)));
@@ -338,9 +338,9 @@ public sealed class DiagnosticsTests : IDisposable
         Assert.Equal(["defer", "followup:" + MissCommandHandler.RecordedText], i.Calls);
         Assert.Equal(["recorded"], outcomes);
         var miss = Records(root).Single(r => r.GetProperty("type").GetString() == "miss");
-        Assert.Equal("fuel was 8% and nothing came", miss.GetProperty("note").GetString());
+        Assert.Equal("fuel was 8 and nothing came", miss.GetProperty("note").GetString());
         Assert.Equal("Found", miss.GetProperty("game").GetString());
-        Assert.Equal("~8%", miss.GetProperty("rows").GetProperty("fuelLow").GetString());
+        Assert.Equal("8", miss.GetProperty("rows").GetProperty("fuelBottles").GetString());
         Assert.Equal("297", miss.GetProperty("rows").GetProperty("kill300").GetString());
         Assert.Equal(AlertRowIds.Length, miss.GetProperty("rows").EnumerateObject().Count());
         var files = miss.GetProperty("files").EnumerateArray().Select(e => e.GetString()!).ToList();
@@ -390,8 +390,8 @@ public sealed class DiagnosticsTests : IDisposable
     {
         var (hub, readings, root) = MakeHub(_ => new MissCapture(GameState.NotFound, T0, null, 0, 0, HudScale.One, []));
         const string alertText = "ข้อความแจ้งเตือนที่ส่งเข้า Discord";
-        var e = new WatchEvent(WatchEventKind.Hud, alertText, T0, AlertIds.FuelLow, new Rectangle(0, 0, 10, 10));
-        var m = new AlertMessage(AlertIds.FuelLow, alertText, null, null, T0);
+        var e = new WatchEvent(WatchEventKind.Hud, alertText, T0, AlertIds.FuelBottles, new Rectangle(0, 0, 10, 10));
+        var m = new AlertMessage(AlertIds.FuelBottles, alertText, null, null, T0);
         hub.OnAlert(e, null, AlertResults.Pending, m);
         hub.OnAlertCompleted(m, ok: false);
         hub.OnDiscordProblem($"Discord Warning: Gateway: bad token {Token}");

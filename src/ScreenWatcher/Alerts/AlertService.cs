@@ -29,7 +29,7 @@ public sealed class LogOnlySink(AppLog log) : IAlertSink
 
 /// <summary>
 /// Turns a detector event into an <see cref="AlertMessage"/>. Death: "ตายแล้ว" + the whole game
-/// client frame the death was seen on. HUD rows (ammo, fuel, kill counter, items): the Thai text
+/// client frame the death was seen on. HUD rows (kill counter, items, ...): the Thai text
 /// + a crop of only the HUD part concerned, from the frame that triggered it. Game dropped:
 /// "เกมส์หลุด", text only (there is no window to capture).
 /// </summary>

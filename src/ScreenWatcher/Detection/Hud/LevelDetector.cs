@@ -490,102 +490,20 @@ public sealed class LevelReader
 }
 
 /// <summary>
-/// Row "เลเวลอัพ". "ตอนนี้" = "Lv.N · P%" or "Lv.N" ("?" when unreadable or off-screen). The first stable reading
-/// (StablePolls in a row) after the app starts or the game is found again is the baseline (no
-/// alert). A later stable reading higher by 1..MaxStep alerts once with the full client frame and
-/// becomes the baseline. A lower reading or a bigger jump is ignored (reported once per value
-/// through <see cref="Ignored"/> for the journal).
+/// Reads the level line on every poll for the "EXP ไม่ขยับ" row and the EXP test. No row and no alert of its own.
 /// </summary>
-public sealed class LevelDetector : IHudDetector
+public sealed class LevelDetector(WatcherConfig config) : IHudDetector
 {
-    readonly LevelConfig _c;
-    readonly LevelReader _reader;
-    readonly HudReadings _readings;
-    readonly HudOptions _options;
-    readonly StableValue<int> _stable;
-    int? _baseline, _lastIgnored;
-
-    public LevelDetector(WatcherConfig config, HudReadings readings, HudOptions options)
-    {
-        _c = config.Level;
-        _reader = new LevelReader(_c);
-        _readings = readings;
-        _options = options;
-        _stable = new StableValue<int>(_c.StablePolls);
-        _readings.Set(AlertIds.LevelUp, RowReading.None);
-    }
-
-    public LevelReader Reader => _reader;
-
-    /// <summary>When the last level-up alert went out (row switched on); the quest panel stays quiet
-    /// for QuestQuietSeconds after it.</summary>
-    public DateTime? LastAlertAt { get; private set; }
-
-    /// <summary>Polling thread: a stable reading that was ignored (from, to, reason "lower" / "jump").</summary>
-    public event Action<int, int, string>? Ignored;
+    public LevelReader Reader { get; } = new(config.Level);
 
     /// <summary>Polling thread: the last poll's level reading (null = unreadable).</summary>
-    public int? LastLevel { get; private set; }
+    public int? LastLevel => LastLine?.Level;
 
-    /// <summary>Polling thread: the last poll's whole line (level + percentage, read every poll; the
-    /// percentage only when its level digits agree with the level read); null = unreadable.</summary>
+    /// <summary>Polling thread: the last poll's whole line (level + percentage; the percentage only
+    /// when its level digits agree with the level read); null = unreadable.</summary>
     public LevelLine? LastLine { get; private set; }
 
-    public void Process(Frame frame, HudScale scale, DateTime now, List<WatchEvent> events)
-    {
-        // ReadLine reads the level exactly as Read does (Read = ReadLine().Level) plus the percentage.
-        LastLine = _reader.ReadLine(frame, scale);
-        LastLevel = LastLine?.Level;
-        Update(LastLevel, now, frame.Width, frame.Height, events, LastLine?.PctHundredths);
-    }
+    public void Process(Frame frame, HudScale scale, DateTime now, List<WatchEvent> events) => LastLine = Reader.ReadLine(frame, scale);
 
-    /// <summary>"ตอนนี้" of the row: "Lv.N · P%" (P with 2 decimals), "Lv.N" when the percentage of
-    /// this poll is unreadable.</summary>
-    public static string RowText(int level, int? pctHundredths) =>
-        pctHundredths is { } p ? $"Lv.{level} · {LevelLine.FormatPct(p)}%" : $"Lv.{level}";
-
-    /// <summary>One poll's reading (null = unreadable); also called directly by tests.
-    /// <paramref name="pctHundredths"/> only changes the row text.</summary>
-    public void Update(int? level, DateTime now, int width, int height, List<WatchEvent> events, int? pctHundredths = null)
-    {
-        bool confirmed = _stable.Push(level);
-        if (level is not null) _seen = true;
-        // "?" after a few unreadable polls once a level was seen in this game session (like the
-        // other rows); nothing before that. The percentage is shown only when this poll read it.
-        _readings.Set(AlertIds.LevelUp, _stable.Latest is { } l ? RowText(l, level == l ? pctHundredths : null) : _seen ? RowReading.Unknown : RowReading.None);
-        if (!confirmed) return;
-        int v = _stable.Value!.Value;
-        if (_baseline is not { } b) { _baseline = v; return; }
-        if (v == b) { _lastIgnored = null; return; }
-        if (v > b && v - b <= _c.MaxStep)
-        {
-            _baseline = v;
-            _lastIgnored = null;
-            if (_options.IsEnabled(AlertIds.LevelUp)) LastAlertAt = now;
-            events.Add(new WatchEvent(WatchEventKind.Hud, string.Format(_c.Message, b, v), now, AlertIds.LevelUp, new Rectangle(0, 0, width, height)));
-            return;
-        }
-        if (_lastIgnored == v) return;
-        _lastIgnored = v;
-        try { Ignored?.Invoke(b, v, v < b ? "lower" : "jump"); } catch (Exception) { }
-    }
-
-    bool _seen;
-
-    /// <summary>Frames stopped: forget half-confirmed readings, blank the row; the baseline stays.</summary>
-    public void Reset()
-    {
-        LastLevel = null;
-        LastLine = null;
-        _stable.Reset();
-        _readings.Set(AlertIds.LevelUp, RowReading.None);
-    }
-
-    /// <summary>The game window is gone: the next stable reading is a new baseline.</summary>
-    public void EndSession()
-    {
-        Reset();
-        _baseline = _lastIgnored = null;
-        _seen = false;
-    }
+    public void Reset() => LastLine = null;
 }

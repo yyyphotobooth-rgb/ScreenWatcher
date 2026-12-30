@@ -96,6 +96,10 @@ public sealed class KillDetector : IHudDetector, IArmedState
     /// <summary>Polling thread: the last poll's observation (EXP test kill sum).</summary>
     public KillObservation LastObservation { get; private set; } = KillObservation.Unreadable;
 
+    /// <summary>No panel for AbsentSeconds (whether or not a count was ever seen). Tooltip text over the
+    /// field is not "no panel": it restarts the wait.</summary>
+    public bool PanelGone(DateTime now) => _absentSince is { } s && (now - s).TotalSeconds >= _c.AbsentSeconds;
+
     public void Process(Frame frame, HudScale scale, DateTime now, List<WatchEvent> events)
     {
         var o = LastObservation = Observe(frame, scale);

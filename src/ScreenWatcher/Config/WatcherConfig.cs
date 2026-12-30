@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ScreenWatcher.Config;
 
 /// <summary>All tunable values. Loaded from detectors.json (the single source of truth).</summary>
-public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, AmmoConfig Ammo, FuelConfig Fuel, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, QuestPanelConfig QuestPanel, InventoryConfig Inventory, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar, GunSwapConfig GunSwap)
+public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar, GunSwapConfig GunSwap, AutoBuffConfig AutoBuff)
 {
     public const string FileName = "detectors.json";
 
@@ -116,27 +116,6 @@ public sealed record DigitFieldConfig(
     string Anchor, double[] CellX, double Y, string Glyphs, string[] Inks,
     int SearchPx, double MinScore, double MinMargin, bool AllowBlank = false, double BlankInk = 4);
 
-/// <summary>Ammo counters (top-left strip). An alert fires when a counter reads 00000 on
-/// StablePolls consecutive polls and re-arms when it reads above 0. CropRegion = the collect
-/// region sent with the alert.</summary>
-public sealed record AmmoConfig(int StablePolls, string CropRegion, AmmoCounterConfig Gun, AmmoCounterConfig Missile);
-
-public sealed record AmmoCounterConfig(string Message, DigitFieldConfig Field);
-
-/// <summary>Fuel arc on the gauge's outer ring (Detection/Hud/FuelArc.cs). Angles are degrees
-/// clockwise from the top of the ring; Center and Radii are 1.0-layout continuous coordinates.
-/// The arc is Segments pieces of SegmentDeg, the first ending at PumpEndDeg. A probe is "lit"
-/// (orange, any of the brightness steps) or the arc's own "dark" brown; a segment needs
-/// MinVoteShare of its probes to agree. Lit segments n stand for a fuel % in
-/// (PercentAtNoSegments + (n-1) * PercentPerSegment, PercentAtNoSegments + n * PercentPerSegment].</summary>
-public sealed record FuelConfig(
-    string Message, string CropRegion, int StablePolls, int DefaultThresholdPercent, int RearmMarginPercent,
-    double[] Center, double[] Radii, int Segments, double SegmentDeg, double PumpEndDeg, double PumpCapDeg, double TopClearDeg,
-    int ProbesPerSegment, double MinVoteShare,
-    int LitMinR, int LitMaxB, double HueMinGOverR, double HueMaxGOverR,
-    int[] DarkR, int[] DarkG, int DarkMaxB,
-    double PercentAtNoSegments, double PercentPerSegment);
-
 /// <summary>Kill counter (orange number, right edge). The alert fires when the counter reads
 /// Target, or when the panel disappears while the last confirmed value was at least NearTarget.
 /// A value is confirmed when it equals the previous poll's reading or continues it upwards by at
@@ -192,46 +171,21 @@ public sealed record DiagnosticsConfig(
 /// <summary>Collection mode "อัตโนมัติ" rules (see Collection/AutoCollectRules.cs).</summary>
 public sealed record AutoCollectConfig(
     double PreSeconds, double PostSeconds,
-    double FuelBelowPercent, double ScaleAtLeast, int KillAtLeast, int ItemMargin, int AmmoBelow,
-    double UnknownSeconds, int ItemJump, int AmmoJump, int JumpStablePolls, double UnreadableFullFrameRepeatSeconds);
+    double ScaleAtLeast, int KillAtLeast, int ItemMargin,
+    double UnknownSeconds, int ItemJump, int JumpStablePolls, double UnreadableFullFrameRepeatSeconds);
 
 /// <summary>Row "อ่านค่าไม่ได้เกิน N วินาที" (Detection/Hud/UnreadableDetector.cs): default N, how long
 /// after the first row other rows may join the same message, the message ({0} = short names) and
 /// the watched rows in table order as [alert row id, short name].</summary>
 public sealed record UnreadableConfig(int DefaultSeconds, double CombineSeconds, string Message, string[][] Rows);
 
-/// <summary>Level-up quest panel (Detection/Hud/QuestPanel.cs). CheckY = top of the check glyph's
-/// box in the 1.0 layout (searched +-SearchY rows, and along x from SearchFromWidth of the client
-/// width); the X glyph's box is XOffset to the right. Masks: '#' glyph, '.' band, other = either.
-/// A glyph cell is "on" when its luminance is at least BrightDelta above the mean of the box's
-/// border; a glyph matches when MinMatch (MinMatchScaled on a stretched HUD) of its cells (and of
-/// its '#' cells) agree. The portrait
-/// box's bottom border: rows LineDy / LineDy+1 below the check box top are brighter by
-/// LineMinContrast than the two rows above, over LineMinShare of the columns LineDx[0]..LineDx[1]
-/// (relative to the check box). Present on more than the "อ่านค่าไม่ได้" limit -> Message (once per
-/// appearance; gone after GoneStablePolls polls) instead of the generic message for CoveredRows.</summary>
-public sealed record QuestPanelConfig(
-    string Message, string[] CoveredRows, int GoneStablePolls,
-    double CheckY, int SearchY, double SearchFromWidth, double XOffset, int BrightDelta, double MinMatch, double MinMatchScaled,
-    double LineDy, double[] LineDx, int LineMinContrast, double LineMinShare,
-    string[] CheckMask, string[] CloseMask);
-
-/// <summary>Row "ช่องเก็บของเต็ม" (Detection/Hud/InventoryDetector.cs, SystemMessage.cs). TextArea and
-/// TitleAt are bottomRight-anchored 1.0-layout offsets ([x, y, w, h] / [x, y]); colours are RGB
-/// boxes; the phrase is rendered in FontFace at FontMinHeight..FontMaxHeight and may differ from
-/// the yellow pixels in at most MaxMismatch of its box.</summary>
-public sealed record InventoryConfig(
-    string Message, string Phrase, string FontFace, int FontMinHeight, int FontMaxHeight, string OkText, string FullText, string CropRegion,
-    int[] TextArea, int[] YellowMin, int[] YellowMax, int[] GreenMin, int[] GreenMax, double MaxMismatch, int TextMinPixels,
-    int[] TitleAt, int TitleSearch, int TitleDelta, double TitleMinMatch, double TitleMinMatchScaled, string[] TitleMask, int MissingPolls);
-
-/// <summary>Row "เลเวลอัพ" (Detection/Hud/LevelDetector.cs). Area = bottomCenter [x, y, w, h] in the
+/// <summary>Level line (Detection/Hud/LevelDetector.cs). Area = bottomCenter [x, y, w, h] in the
 /// 1.0 layout; Prefix = "Lv." (7 rows), Digits = 5x7 cells ('#' ink); a cell matches with at least
 /// MinScore (MinScoreScaled on a stretched HUD) of its pixels and MinMargin over the next digit
 /// (fallback). Primary: FontFace digits at FontMinHeight..FontMaxHeight, at most MaxDigitGap blank
 /// columns between the level digits.</summary>
 public sealed record LevelConfig(
-    string Message, int StablePolls, int MaxStep, double QuestQuietSeconds, int[] Area, int InkMin, int InkMaxSpread,
+    int[] Area, int InkMin, int InkMaxSpread,
     double MinScore, double MinScoreScaled, double MinMargin, int DigitStart, int DigitPitch, int MaxDigits,
     string[] Prefix, Dictionary<string, string[]> Digits, string FontFace, int FontMinHeight, int FontMaxHeight, int MaxDigitGap, int PctMaxGap = 4);
 
@@ -292,3 +246,9 @@ public sealed record GunSwapConfig(
     int[] EquippedAt, int[] GridAt, int GridPitch, int GridColumns, int GridRows, int[] ClickAt, int[] WindowRect,
     double MaxDistance, int[] LockFrom, int TextMinBright, double TextMinShare, double TextMinContrast,
     string[] Title, int[] TitleAt, string[] Spi, int[] SpiAt, string[] Wp, int[] WpAt, string[] Blue, string[] Yellow);
+
+/// <summary>Owner-only ใบฟ้า / บัพมอน modes (GunSwap/). See the comments in detectors.json "autoBuff".</summary>
+public sealed record AutoBuffConfig(
+    double ReadySeconds, double VerifySeconds, double RepeatMinutes, double NoneSeconds, double StepSeconds, int ScrollNotches, int ScrollTries,
+    string BlueDoneMessage, string BlueFailedMessage, string ExpDoneMessage, string ExpFailedMessage,
+    string BlueIcon, double CardMaxDistance, int CardFromRow, string[] Card);

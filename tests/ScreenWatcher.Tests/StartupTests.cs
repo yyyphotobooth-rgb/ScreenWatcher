@@ -21,7 +21,7 @@ public class StartupTests
     [Fact]
     public void EveryCatalogRowBuildsAndLaysOut() => OnSta(() =>
     {
-        foreach (var spec in AlertRowCatalog.All)
+        foreach (var spec in AlertRowCatalog.Shown(owner: true))
         {
             using var row = new AlertRow(spec);
             row.SetBounds(0, 0, 440, spec.Height);
@@ -72,6 +72,43 @@ public class StartupTests
         Assert.Equal(CollectMode.Auto, s.Collect);
         Assert.False(s.IsAlertEnabled("KILL300"));
         Assert.True(s.IsAlertEnabled(AlertIds.BlueCard));   // new since 1.3: missing = on
+    }
+
+    /// <summary>1.6 removed five alert rows: settings files that still hold them load, keep everything
+    /// else, and lose those keys on the next save.</summary>
+    [Fact]
+    public void RowsRemovedIn16AreDroppedFromOldSettings()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "sw-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """
+                { "CollectMode": "auto",
+                  "AlertsEnabled": { "gunAmmoEmpty": true, "missileEmpty": false, "FuelLow": false, "inventoryFull": true, "levelUp": false, "kill300": false },
+                  "Thresholds": { "fuelLow": 25, "ammoBox": 7 }, "WatchRight": { "hpPotions": true } }
+                """);
+            var s = AppSettings.Load(path);
+            Assert.Equal(CollectMode.Auto, s.Collect);
+            Assert.False(s.IsAlertEnabled(AlertIds.Kill300));
+            Assert.Equal(7, s.Thresholds[AlertIds.AmmoBox]);
+            Assert.True(s.WatchRight[AlertIds.HpPotions]);
+            s.Save(path);
+            string saved = File.ReadAllText(path);
+            foreach (string id in RemovedIds) Assert.DoesNotContain(id, saved, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { File.Delete(path); }
+    }
+
+    static readonly string[] RemovedIds = ["gunAmmoEmpty", "missileEmpty", "fuelLow", "inventoryFull", "levelUp"];
+
+    [Fact]
+    public void RemovedRowsAreGoneEverywhere()
+    {
+        var ids = AlertRowCatalog.Shown(owner: true).Select(r => r.Id)
+            .Concat(TestData.Config.Unreadable.Rows.Select(r => r[0])).Concat(DiagnosticsHub.HudRowIds(TestData.Config));
+        Assert.Empty(ids.Intersect(RemovedIds));
+        string config = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, WatcherConfig.FileName));
+        foreach (string section in new[] { "ammo", "fuel", "inventory", "questPanel" }) Assert.DoesNotContain($"\n  \"{section}\":", config);
     }
 
     [Theory]

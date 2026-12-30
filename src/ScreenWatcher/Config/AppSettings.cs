@@ -49,6 +49,9 @@ public sealed class AppSettings
     /// <summary>Potion rows where the user chose the RIGHT one of two same-type icons (default left).</summary>
     public Dictionary<string, bool> WatchRight { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Alert rows removed in 1.6: their keys are dropped from older settings files.</summary>
+    static readonly string[] RemovedRows = ["gunAmmoEmpty", "missileEmpty", "fuelLow", "inventoryFull", "levelUp"];
+
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
     /// <summary>%LOCALAPPDATA%\ScreenWatcher, or the folder named by the SCREENWATCHER_DATA
@@ -74,6 +77,7 @@ public sealed class AppSettings
                 // Before 1.4 this line was the handshake buff: keep the user's choice for it.
                 if (s.AlertsEnabled.Remove("handshake", out bool on)) s.AlertsEnabled.TryAdd(AlertIds.BlueCard, on);
                 s.Thresholds = IgnoreCase(s.Thresholds);
+                foreach (string old in RemovedRows) { s.AlertsEnabled.Remove(old); s.Thresholds.Remove(old); }
                 s.WatchRight = IgnoreCase(s.WatchRight);
                 return s;
             }
@@ -122,10 +126,7 @@ public static class AlertIds
 {
     public const string Death = "death";
     public const string GameDropped = "gameDropped";
-    public const string GunAmmoEmpty = "gunAmmoEmpty";
-    public const string MissileEmpty = "missileEmpty";
     public const string AmmoBox = "ammoBox";
-    public const string FuelLow = "fuelLow";
     public const string FuelBottles = "fuelBottles";
     public const string MonsterCard = "monsterCard";
     public const string HpPotions = "hpPotions";
@@ -138,13 +139,15 @@ public static class AlertIds
     /// <summary>Third line of the kill row: the blue card buff ("ใบฟ้า") left the buff bar. Took the
     /// place of the handshake buff in 1.4; its saved on/off moves over (<see cref="AppSettings.Load"/>).</summary>
     public const string BlueCard = "blueCard";
-    public const string InventoryFull = "inventoryFull";
-    public const string LevelUp = "levelUp";
     public const string ExpStall = "expStall";
     public const string WarPillar = "warPillar";
     public const string Unreadable = "unreadable";
     /// <summary>Owner-only gun swap row (GunSwap/): on/off is never saved.</summary>
     public const string GunSwap = "gunSwap";
+
+    /// <summary>Owner-only lines under the two buffs (GunSwap/): on/off is never saved.</summary>
+    public const string AutoBlueCard = "autoBlueCard";
+    public const string AutoExpCard = "autoExpCard";
 
     public static string For(WatchEvent e) => e.AlertId ?? e.Kind switch
     {

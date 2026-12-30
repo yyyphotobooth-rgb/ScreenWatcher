@@ -166,6 +166,12 @@ public sealed class BuffDetector : IHudDetector, IArmedState
     public string AlertId => _id;
     public BuffMatcher Matcher => _matcher;
 
+    /// <summary>Polling thread: seen on the last poll.</summary>
+    public bool Present { get; private set; }
+
+    /// <summary>Not seen for AbsentSeconds of continuous polls (whether or not it was ever seen).</summary>
+    public bool Gone(DateTime now) => _absentSince is { } s && (now - s).TotalSeconds >= _c.AbsentSeconds;
+
     public void Process(Frame frame, HudScale scale, DateTime now, List<WatchEvent> events)
     {
         if (Update(_matcher.IsPresent(frame, scale), now))
@@ -176,6 +182,7 @@ public sealed class BuffDetector : IHudDetector, IArmedState
     public bool Update(bool present, DateTime now)
     {
         bool fire = false;
+        Present = present;
         if (present)
         {
             _armed = true;
@@ -202,6 +209,7 @@ public sealed class BuffDetector : IHudDetector, IArmedState
     /// <summary>Frames stopped: the absence wait starts again (paused time does not count); armed is kept.</summary>
     public void Reset()
     {
+        Present = false;
         _absentSince = null;
         _absentPolls = 0;
         _readings.Set(_id, RowReading.None);

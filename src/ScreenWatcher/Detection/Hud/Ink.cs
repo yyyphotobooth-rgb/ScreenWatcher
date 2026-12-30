@@ -6,10 +6,6 @@ namespace ScreenWatcher.Detection.Hud;
 /// <summary>Which HUD colour counts as "ink" (the bright core of a digit) for a reader.</summary>
 public enum InkKind
 {
-    /// <summary>Ammo digits, normal: blue-white core (207,236,254) on a blue outline.</summary>
-    AmmoBlue,
-    /// <summary>Ammo digits of an empty counter: pink core on a red outline.</summary>
-    AmmoRed,
     /// <summary>Kill counter digits: flat orange (255,83,15).</summary>
     Kill,
     /// <summary>Item counts: pure white with a black outline.</summary>
@@ -39,8 +35,6 @@ public sealed class InkBuffer
                 int b = px[i], g = px[i + 1], r = px[i + 2];
                 _ink[o + x] = kind switch
                 {
-                    InkKind.AmmoBlue => AmmoBlue(r, g, b),
-                    InkKind.AmmoRed => AmmoRed(r, g, b),
                     InkKind.Kill => Kill(r, g, b),
                     _ => Count(r, g, b),
                 };
@@ -60,15 +54,6 @@ public sealed class InkBuffer
     }
 
     float At(int x, int y) => (uint)x < (uint)_w && (uint)y < (uint)_h ? _ink[y * _w + x] : 0;
-
-    // Core (207,236,254); outline (7,98,174). Stretched HUDs blend the two, so ink follows G
-    // between them. Grey cloud seen through the panel is (229,229,229): kept out by B - R.
-    static float AmmoBlue(int r, int g, int b) =>
-        b >= 200 && b - r >= 25 && g > 98 ? Math.Min(1f, (g - 98) / 138f) : 0;
-
-    // Empty counter: pink core (250..255, 160..225, 160..225) on a red outline (225..244,22..42,26..44).
-    static float AmmoRed(int r, int g, int b) =>
-        r >= 215 && r - g >= 20 && Math.Abs(g - b) <= 40 && g > 60 ? Math.Min(1f, (g - 60) / 110f) : 0;
 
     // Fill (255,83,15), edges the same hue but darker.
     static float Kill(int r, int g, int b) =>

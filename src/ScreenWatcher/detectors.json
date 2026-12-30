@@ -133,19 +133,6 @@
           { "name": "text", "min": [ 215, 215, 215 ], "max": [ 229, 229, 229 ], "outlineMax": 20 } // exactly (222,222,222) on (0,0,0)
         ]
       },
-      // Two 5-digit counters: machine gun digits x ~60..123, missile x ~182..248, y ~12..25;
-      // reload bars y ~2..8. Buff icons start at x ~258; gauge ring at y 30.
-      {
-        "name": "ammo", "anchor": "topLeft", "rect": [ 0, 0, 256, 30 ],
-        "keys": [
-          // Digit core (207,236,254). The digits' blue outline (3..15,96..102,172..175) is NOT used:
-          // the panel tint over some skies lands on the same blue.
-          { "name": "digit core", "min": [ 195, 225, 245 ], "max": [ 215, 245, 255 ] },
-          { "name": "reload bar", "min": [ 245, 50, 0 ], "max": [ 255, 115, 20 ] },     // (255,58..105,6..11)
-          { "name": "empty red", "min": [ 215, 10, 15 ], "max": [ 250, 55, 55 ] },      // missile_empty (225..244,22..42,26..44)
-          { "name": "empty pink", "min": [ 250, 160, 160 ], "max": [ 255, 225, 225 ] }  // its digit core
-        ]
-      },
       // Orange kill counter + wing emblem, right edge. Digits right-aligned ending at W-75,
       // 3 digits from W-129 (each extra digit ~18 px further left), y 335..349; panel y ~330..356.
       // Seen only at 1.0 (1024x768 and 1600x1024 clients). Map grid panel above ends at y ~326.
@@ -190,77 +177,12 @@
       {
         "name": "level", "anchor": "bottomCenter", "rect": [ -130, -16, 260, 16 ],
         "keys": [ { "name": "text", "min": [ 215, 215, 215 ], "max": [ 229, 229, 229 ], "outlineMax": 20 } ]
-      },
-      // System message box (bottom right): text lines from W-330, y H-159..H-63; the framed box's
-      // title at H-178. Yellow phrase (246,255,0) and green (0,255,0) text with a black outline.
-      {
-        "name": "msgbox", "anchor": "bottomRight", "rect": [ -340, -192, 340, 150 ],
-        "keys": [
-          { "name": "yellow text", "min": [ 230, 240, 0 ], "max": [ 255, 255, 40 ], "outlineMax": 20 },
-          { "name": "green text", "min": [ 0, 235, 0 ], "max": [ 40, 255, 40 ], "outlineMax": 20 }
-        ]
       }
     ]
   },
 
   // ---- HUD readers (rows added after death / game dropped) ----
   // Digit fields: see DigitFieldConfig in Config/WatcherConfig.cs. Digit shapes are in glyphs.json.
-
-  "ammo": {
-    // Two 5-digit counters, pitch ~13.25 px at 1.0 (each digit lands on a whole pixel, so cells are
-    // searched +-searchPx one by one): machine gun cells start at x 58, missile at
-    // x 183; digit rows y 13..24 (cell = 13x14 from y 12). Digits are blue-white, and red only
-    // when the counter is exactly 00000 (collected data: 00022, 00012, 00002 are still blue).
-    "stablePolls": 2,
-    "cropRegion": "ammo",
-    "gun": {
-      "message": "กระสุนปืนกลหมดแม็ก!",
-      "field": { "anchor": "topLeft", "cellX": [ 58, 71, 85, 98, 111 ], "y": 12, "glyphs": "ammo", "inks": [ "ammoBlue", "ammoRed" ],
-                 "searchPx": 2, "minScore": 0.6, "minMargin": 0.03 }
-    },
-    "missile": {
-      "message": "มิสไซล์หมดคลัง!",
-      "field": { "anchor": "topLeft", "cellX": [ 183, 196, 210, 223, 236 ], "y": 12, "glyphs": "ammo", "inks": [ "ammoBlue", "ammoRed" ],
-                 "searchPx": 2, "minScore": 0.6, "minMargin": 0.03 }
-    }
-  },
-
-  "fuel": {
-    // Orange arc on the gauge's outer ring, from the top (0 deg) clockwise to the pump icon
-    // (90.5 deg). Measured on collected gauge crops and samples (samples/README.md "Fuel arc"):
-    // - The arc is opaque and drawn in 13 segments of 7 deg. The LIT part is at the pump end and
-    //   the dark part at the top, i.e. it drains from the top towards the pump. The first three
-    //   lit segments are dimmer steps (R ~0x8C, ~0xA5, ~0xC5), then full orange (R 0xC0..0xF8).
-    //   Dark = (0x53..0x5B, 0x28..0x2C, 9), the same over sky, town and lava.
-    // - It only changes in whole segments: 141/300 and 157/300 look identical, 140/300 is one
-    //   segment less. So fuel is known to about +-3 %.
-    // - Lit segments vs the fuel text (never read by the app): 4 at 84; 7 at 129..140; 8 at
-    //   141..157; 10 at 179..191; 11 at 202, 204; 12 at 213; all 13 at 288..293 (of 300).
-    //   That fits n segments <=> fuel % in (6.0 + 5.83 (n-1), 6.0 + 5.83 n]. BELOW 84/300 THERE IS
-    //   NO SAMPLE: the ranges for 0..3 segments (0..6, 6..12, 12..18, 18..24 %) are extrapolated.
-    "message": "เชื้อเพลิงใกล้หมด เหลือ ~{0}%",
-    "cropRegion": "gauge",
-    "stablePolls": 3,
-    "defaultThresholdPercent": 10,
-    // Re-arm when the estimate is this far above the threshold (one segment is ~6 %).
-    "rearmMarginPercent": 6,
-    "center": [ 82.0, 104.45 ],
-    // Ring band is r 66.3..74 (brighter towards its outer edge, so probes stay in the inner part);
-    // the fuel text overlaps it around 66..72 deg.
-    "radii": [ 68.5, 69.6, 70.7 ],
-    "segments": 13,
-    "segmentDeg": 7.0,
-    "pumpEndDeg": 90.5,
-    // The last ~3 deg at the pump are a bright cap; the first ~3.5 deg at the top blend into the cyan ring.
-    "pumpCapDeg": 3.0,
-    "topClearDeg": 3.6,
-    "probesPerSegment": 5,
-    "minVoteShare": 0.6,
-    "litMinR": 120, "litMaxB": 30, "hueMinGOverR": 0.36, "hueMaxGOverR": 0.60,
-    "darkR": [ 66, 112 ], "darkG": [ 30, 58 ], "darkMaxB": 24,
-    "percentAtNoSegments": 6.0,
-    "percentPerSegment": 5.83
-  },
 
   "kill": {
     // Orange italic digits, right-aligned in three cells of 19 px pitch ending ~W-75; digit rows
@@ -536,63 +458,14 @@
     "message": "อ่านค่าไม่ได้ : {0}",
     // Watched rows in table order: [alert row id, short name].
     "rows": [
-      [ "gunAmmoEmpty", "ปืนกล" ], [ "missileEmpty", "มิสไซล์" ], [ "ammoBox", "กล่องกระสุน" ],
-      [ "fuelLow", "น้ำมัน" ], [ "fuelBottles", "ขวดน้ำมัน" ], [ "monsterCard", "บัตรกันมอน" ],
+      [ "ammoBox", "กล่องกระสุน" ], [ "fuelBottles", "ขวดน้ำมัน" ], [ "monsterCard", "บัตรกันมอน" ],
       [ "hpPotions", "ยาเลือด" ], [ "shieldPotions", "ยาเกราะ" ], [ "spPotions", "ยา SP" ],
-      [ "kill300", "นับมอน" ], [ "warPillar", "เสาวอ" ], [ "inventoryFull", "กล่องข้อความระบบ" ], [ "levelUp", "เลเวล" ]
+      [ "kill300", "นับมอน" ], [ "warPillar", "เสาวอ" ]
     ]
   },
 
-  "inventory": {
-    // Row "ช่องเก็บของเต็ม" (Detection/Hud/InventoryDetector.cs). The game prints the phrase below in
-    // yellow in the system message box (bottom right). Measured (field trial 2026-11-19,
-    // samples/field-2026-11-19/inventory_full_message.png, 1024x768): the text is Windows' Tahoma,
-    // character height 12 px, no smoothing, pure (246,255,0) with a (0,0,0) outline; a rendering of
-    // the phrase matches all 2478 pixels of its box. Item counts are the same font at 11 px; at HUD
-    // scale ~1.3 the counts are 15 px, so heights fontMinHeight..fontMaxHeight are rendered at
-    // start-up and any of them may match. Lines scroll: the whole text area is searched.
-    "message": "ห้องเก็บสัมภาระเต็ม!",
-    "phrase": "ช่องเก็บของของคุณมีพื้นที่ไม่เพียงพอ",
-    "fontFace": "Tahoma", "fontMinHeight": 11, "fontMaxHeight": 18,
-    "okText": "ปกติ", "fullText": "เต็ม (รอรีเซ็ต)",
-    "cropRegion": "msgbox",
-    // Text area, bottomRight anchor, 1.0 layout [x, y, w, h]: lines start at W-330 and lie in
-    // H-159..H-63, with the window frame (1024x768 trial frames) and without it (older samples:
-    // text straight over the scene, same place; also 1600x1024 and 1920x1080).
-    "textArea": [ -340, -192, 336, 150 ],
-    // Yellow phrase pixels; green (0,255,0) is the other message colour.
-    "yellowMin": [ 230, 240, 0 ], "yellowMax": [ 255, 255, 40 ],
-    "greenMin": [ 0, 235, 0 ], "greenMax": [ 40, 255, 40 ],
-    // Share of the phrase box's pixels allowed to differ (0 at 1.0 in the sample).
-    "maxMismatch": 0.01,
-    // Frameless box: "seen" only while it shows at least this many text pixels.
-    "textMinPixels": 40,
-    // "SYSTEM MESSAGE" title of the framed box: mask box top-left at (W-324, H-178), searched
-    // +-titleSearch px. Majority of 16 framed 1024x768 frames (3 of them show the box a few px off):
-    // '#' where at least 12 are bright, '.' where at most 4, else either.
-    "titleAt": [ -324, -178 ], "titleSearch": 3, "titleDelta": 40, "titleMinMatch": 0.9, "titleMinMatchScaled": 0.85,
-    "titleMask": [
-        "..............................................................................?...??.??.?.................................................................",
-        "...........................................................................?........?.?...................................................................",
-        "##########.###.....###..##########.###########.#########################.......#############..###########.##########?.##########..##########..##########.?",
-        "##############?....###.###########.###########.#########################.......#################################################.###########.###########.#",
-        "##########.####....###.###########..##########.##########################......#########################?###########?###########.###########.###########.#",
-        "##########.###########.##########?.....###.....###.######?####..###..####......###??###??########?######.###########?###########?###########?####......??#",
-        "######################.###########.....###.....###?###########..###??####......###??###??########?######.?##########?###########?###########?####?...###?#",
-        ".......####..########..........###.....###.....###?.??...?####..###..####......###..###..########?#???.?...?.?..?####.?.???..###?###########.####?...###?#",
-        "##########.....####....###########.....###.....###############..###..####......###..###..#######################################?###.....###?###########.#",
-        "##########.....###?....###########.....###.....###############..###..###?......###..###..####.######################.###########.###.....###.?##########.#",
-        "....................................................................................................????..................................................",
-        ".........................................................................................................................................................."
-      ],
-    // Framed box not seen (no title, no text) on this many polls in a row: the row shows "?"
-    // (the "อ่านค่าไม่ได้" row reports it as "กล่องข้อความระบบ"). A frameless box without text is
-    // indistinguishable from an empty one: no news, the row keeps its value.
-    "missingPolls": 3
-  },
-
   "level": {
-    // Row "เลเวลอัพ" (Detection/Hud/LevelDetector.cs): the line "Lv.88 50.61%" at the bottom centre,
+    // Level line (Detection/Hud/LevelDetector.cs; read for the EXP stall row and the EXP test): the line "Lv.88 50.61%" at the bottom centre,
     // on the exp bar under the item bar (text rows H-12..H-6 at 1.0). Light grey (222,222,222) with
     // a black outline, in the game's own 4x7 pixel font (no Windows font renders it). Left-aligned:
     // "Lv." (12 px), the level digits from +13 px at a 5 px pitch, then a space. Digits measured on
@@ -600,11 +473,6 @@
     // levels 85 and 88, percentages); "2" only on the trial's JPEG frames (36.52 %, 51.21 %, 17.22 %).
     // At ~1.3 no sample shows the line whole (alive_2560x1440 cuts it): cells are sampled at the
     // HUD scale, tested on a synthetic stretch only.
-    "message": "เลื่อนเลเวล! Lv.{0} → Lv.{1}",
-    "stablePolls": 3,
-    "maxStep": 2,
-    // Quest panel message suppressed this long after a level-up alert.
-    "questQuietSeconds": 60,
     // bottomCenter [x, y, w, h], 1.0 layout. Rows above H-14 show scenery.
     "area": [ -130, -14, 260, 12 ],
     "inkMin": 170, "inkMaxSpread": 40,
@@ -615,7 +483,7 @@
     // counts' Tahoma 11). Digits rendered at start-up for these heights; adjacent digits are 1 px
     // apart, the space before the percentage is wider.
     "fontFace": "Tahoma", "fontMinHeight": 9, "fontMaxHeight": 18, "maxDigitGap": 2,
-    // Percentage (every poll: level row text, EXP stall row, EXP test): blank columns allowed between its characters. At 11 px a "1"
+    // Percentage (every poll: EXP stall row, EXP test): blank columns allowed between its characters. At 11 px a "1"
     // after the dot is 3 columns away (live 2026-11-19, "3.14%"); the space before it is 7..10.
     "pctMaxGap": 4,
     // Fallback (no Tahoma match): the first version's 4x7 cells.
@@ -677,77 +545,6 @@
     "mapMinTextPixels": 20
   },
 
-  "questPanel": {
-    // Level-up quest panel (Detection/Hud/QuestPanel.cs): appears at the top of the client on a
-    // level-up and stays until closed; portrait box (x ~172..398) and text box (x ~400..858),
-    // y 0..~182 at 1024x768. It covers the missile counter (and the fuel TEXT, which is not read;
-    // the fuel arc ends at x ~156). Recognised by its frame and layout only (the check and X
-    // glyphs and the portrait box's bottom border), never its text or portrait. Measured on the
-    // only appearance seen (field trial 2026-11-19, 5 JPEG frames 06:20..09:38, band luminance
-    // 76..145): the panel is semi-transparent, so everything is relative to the band.
-    "message": "มีภารกิจใหม่เข้ามา หน้าเควสบังข้อมูลอยู่",
-    "coveredRows": [ "missileEmpty" ],
-    "goneStablePolls": 3,
-    // Check box top-left at (763, 150) on a 1024x768 client; X box at +51 px. Searched along x
-    // from half the client width (the anchor at a stretched HUD is unknown: no ~1.3 sample).
-    "checkY": 150, "searchY": 4, "searchFromWidth": 0.5, "xOffset": 51,
-    // Glyph cells agreeing: exact at 1.0 (only the true position passes); a stretched HUD blurs
-    // the glyph edges (synthetic 1.25 / 1.305 stretch of the sample: 0.85 passes, 0.9 does not).
-    "brightDelta": 45, "minMatch": 0.9, "minMatchScaled": 0.85,
-    // Portrait box bottom border: bright row y 169 over dark row 168, x 185..390.
-    "lineDy": 19, "lineDx": [ -578, -373 ], "lineMinContrast": 30, "lineMinShare": 0.7,
-    "checkMask": [
-        "........................",
-        "........................",
-        "........................",
-        "....................#...",
-        "..................?##...",
-        ".................?###...",
-        "................?####...",
-        "...............?#####...",
-        "...............######...",
-        "..............#######...",
-        ".............?######?...",
-        ".......?.....######.....",
-        "...?.?##?...#####?......",
-        "....?####..?#####.......",
-        "..?######..####?........",
-        "....?#####?####.........",
-        ".....?########..........",
-        "......?######...........",
-        "........####?...........",
-        ".........###............",
-        "..........#.............",
-        "........................",
-        "........................"
-      ],
-    "closeMask": [
-        "........................",
-        "........................",
-        "........................",
-        "....?#...........??.....",
-        "...?##?.........?##?....",
-        "...####?........####?...",
-        "...?####?......####?....",
-        ".....####?....####?.....",
-        ".....?####?..####?......",
-        ".......####?####?.......",
-        ".......?#######?........",
-        "........?#####?.........",
-        ".........#####?.........",
-        "........#######?........",
-        ".......#########?.......",
-        "......####?..####?......",
-        ".....####?...?####?.....",
-        "....####?.....?####?....",
-        "...####?.......?####?...",
-        "....###.........?##?....",
-        ".....?...........??.....",
-        "........................",
-        "........................"
-      ]
-  },
-
   "diagnostics": {
     // Field-trial diagnostics (Diagnostics/). Everything stays in %LOCALAPPDATA%\ScreenWatcher.
     // journal\yyyy-MM-dd.jsonl: one JSON record per line, always on; oldest day files go first.
@@ -764,15 +561,12 @@
     "auto": {
       "preSeconds": 10,
       "postSeconds": 10,
-      "fuelBelowPercent": 30,        // a. fuel reading below this
       "scaleAtLeast": 1.2,           // b. HUD scale (x or y) at or above this: all regions
       "killAtLeast": 290,            // c. kill counter at or above this
       "itemMargin": 2,               // d. item/potion count <= its threshold + this
-      "ammoBelow": 50,               // e. gun or missile counter below this
                                      // f. every alert: preSeconds before to postSeconds after
       "unknownSeconds": 5,           // g. a row shows "?" longer than this while the HUD is present
       "itemJump": 50,                // h. a stable item count rises by more than this,
-      "ammoJump": 1000,              //    a stable ammo count rises by more than this,
                                      //    or the stable kill counter goes down
       "jumpStablePolls": 2,          //    "stable" = the same reading on this many polls in a row
                                      // g. also: when a row crosses the "อ่านค่าไม่ได้" limit, the
@@ -906,6 +700,53 @@
       "535F7E1010101313130B0B0B020203434D664D597648536F444E68424B65434C66454F6A48536F4D5876515D7C5561825764865A66895B688A5B688B5B688B5B688B5B688B5B688B5B688B5B688B",
       "5B688B535F7E515C7B535F7F535F7F515D7C4C577448526E454F6A454E6947516C4A54714E5977525E7D5561825864865A66895B688A5B688B5B688B5B688B5B688B5B688B5B688B5B688B5B688B",
       "5B688B5B688A5A6689576486556181515C7B4D58754A547048526E49536F4C56744F5A78535F7E5662835965875A66895B688A5B688B5B688B5B688B5B688B5B688B5B688B5B688B5B688B5B688B"
+      ]
+  },
+
+  "autoBuff": {
+    // OWNER-ONLY "เติมใบฟ้าอัตโนมัติ" and "กดบัพมอน 300 ตัวอัตโนมัติ" (GunSwap/BlueCardMode.cs, MonsterBuffMode.cs;
+    // same gate and input layer as "gunSwap", always off at start). "Gone" = the buff's own absentSeconds;
+    // no kill panel = "kill".absentSeconds. Times in seconds.
+    "readySeconds": 10,             // item bar on screen and ship alive this long before anything is pressed
+    "verifySeconds": 5,             // the buff must be back within this after the key / double-click
+    "repeatMinutes": 30,            // failure: message now and again this often (also the next try)
+    "noneSeconds": 3,               // no ใบฟ้า icon on the item bar this long = none left
+    "stepSeconds": 6,               // longest wait of one inventory step
+    "scrollNotches": 20,            // one wheel notch = one row or more; 14 rows are hidden at most
+    "scrollTries": 3,               // wheel-ups until the guns are in view again
+    "blueDoneMessage": "เติมใบฟ้าแล้ว (ช่อง {0})", "blueFailedMessage": "เติมใบฟ้าไม่สำเร็จ: ",
+    "expDoneMessage": "กดบัพมอน 300 ตัวแล้ว", "expFailedMessage": "กดบัพมอน 300 ตัวไม่สำเร็จ: ",
+    "blueIcon": "blueCardItem",     // icons.json, matched like the other item bar icons (next slot content: 78)
+    // บัพมอน card in the inventory (26x26 like the guns). Rows above cardFromRow hold the count and are not
+    // compared, nor the lock badge. Mean colour difference: the card 0.0, any other slot 70 or more.
+    "cardMaxDistance": 15, "cardFromRow": 11,
+    "card": [
+      "000D360E275309193400011900082A00103800113A00113A001139001037001036000E32000D32000D32000D32000F3600103800113900113900113900113B000B3300092A0A1D3F0A214E051944",
+      "0F285306122B00021C000D3300113B00113B001139001036000C2F00002700002200001F00002000002000001E00001F00002400082E000F3400103800113900113900103900072D091C3F0C2450",
+      "06173100051D000F3400123C00113A001038000C32000026000021000643283D73406A974F7CA05A85A8527EA8375385001351000027000022000A2F000F3600113900113900103900082E0A1C42",
+      "00021B000D3100113A00113B000F3600062A00001C0006486887AAA9D2DFC9EEF5DBF8F8D0F0F5D3F3F3F4FFFBDEFDFAC2EAF194B3C9122D67000024000027000F3300113800113900103700062A",
+      "00001000002400072B00082B000022000024305488CCF0F7CEF3FAB5E3F3CAEEF3AACDD687B1C3679BB982AFC1B2D8E3C9EEF6B9E5F1E6FFFF6F92B300003300002400092D00062B00012400001A",
+      "033F8E00045500002E000016000018597CA3F9FFFFE0F6F2DDF5EF6A8BA014254E00001500155180B4C7000024070930315979AACAD4AAD4E5A9D0DE7194AF00002C000012000027000044002877",
+      "FFFFFFFEFFFF9BCCEB4271B44E97D3CAFFFFB8E3F48BAEC3000038000000000000000000376B9AFFFFFF001A6200000000000000000B4B65896AB0D574C3EF5EA7D93562AB7CAFD9D9FEFFFFFFFF",
+      "798A90E0E0C4FFFFE7FFFFF5FFFFF7FBFBF3FAFFFF67A5D0255F9D2960940019480000315FABD9DDFFFF7CAEDC00001F1238622F68A14081B9E0FAFFF9FFFAFFFFFCFFFFF9FFFFEFFDF4D4A1ABA5",
+      "00002F00002F0023565A7C8F98A5A7C8C2B5E7D3BAFFEFCBFFFFE6FFFFFD0C306B23325F3D86C5C7DCEEE8FFFF000053718AA3FFFFFFFFFFDCF8DEC2D9CBB7ADB1AD758F9D19416A00003B000028",
+      "AFCCDE2E5E94001E5E001E46002144002D5B00236200327000317000276400004E728CA200196FC5D9E1FFFFFF1B60B500003E003A61003062002461001F5C00264D00133500114507347384AACA",
+      "D5C6B4EAE7DBE1EDEF9BCEEB5B7886001030A4C8DB91BCDBB4D4E4BCDAF7C4E7FF98D2F0000063CEE5E8FFFFEF75ACCB4D769431739D3E92CAB1E0F468879D14324865A3C6CAEAFAEAEBE2E5D9C5",
+      "00276656647294908BD5CAC3D1FAFF00136E314E8284D4FA2486CB97ACBEF7FCDDFFFFF92483DBACC4CD2875BB0022A62E68CA6BC1FFFFFFFFAED0E1000A613C92CEFFFFFEAF9F9B71777D113762",
+      "749FD200469E0045832A4E698E8A879BADB800002F17264D78B1D40024770000500339956CB7E459A9DA71B1DEF0FFFFFFFFFFFFFFFD4380AE00003341536EB0ACAA505D6B074B7B003B913F7BC2",
+      "7D8D96C3C1C18BB8D951A2DA0062A8063E794A637B00012200053479A5C4508CC5AEE1FF8DC4E88CCAF6005BB83469A0B7D2D500418D000014252F3E2F527E0048933D9BD575B2DDB9C1CAA1A6A5",
+      "001A50124E7E6B6E7B968C9099AFC26B9DD31D76C408447D00000F307AC6FFFFFFF0F0E1001F93C4D9EBB5DEFC0000613B7DA0000022001436136AB85491D387AFCD9E9BA17C767C335D7F002A63",
+      "00000500224D4182B12D5E84354156747074ABABAE4D74960000439CD5FBFFFFFF00388400025FCEF0FFFFFFFF4493DB225A9718315E0B3873A4AFB78984874A4A58254A6C4E87AE0A4979000009",
+      "00093200002029506F5E8DB15A92BC00437B283E5607325F00237BF2FFFF357DBE13468E649CC11972B8AECFE1FFFFFF30A1FB255F98000F512A455C0536673879AA5B8DB548738F000C31000B39",
+      "0011390004310F2A47467B993860806A8CA92B70A20006382064AB96D7FC308ED5557EA7000C41000010001C5E5F98C1E3FFFF6AC2FF000946003161568BB5576F8C678FA6375B73000534012256",
+      "00164400194D0009395D7786255D8046738F314B6600003A67A7D96EB7E80A3F7900002700001800001500000000002A1B5C9EBDF6FF14468400093F768591397595829EA6001B46001F54022353",
+      "001948001D50000E47193E7085A8BA2A4A5D627886072E75001750001E423D5669001644000D37001039000B3E253C521C2E3A000637001F6C5484A74257609AAFB84A709300093B01275B012354",
+      "001847001B4B001E5500023648719FACDBF86696B6ABDAFB23345C000029001346000D4800002600002100002C00174B00093F0301299CB7CBB3DBF1D1EDFE8AB9DD000030001B4A03285D032758",
+      "062357001E50001E5100174B000026557BA3B8E9FF8ECFFBD1F8FF8CA7BC363650002F6B000E52000242001856202643465164BFE6FEC3EDFFFFFFFF90BBD800002A00123F01265B022555022455",
+      "001B5300245E001E53001E5300113F0000126889A6FFFFFFB3E7FF90CDF688BBDDCEF3FFC2E9FFBDE3FFC9EEFF90BEE360A8DCC6F9FFD8FFFF486D97000016000E3A002E6903295E04295D043B7B",
+      "002358062E6B082F6C052C6600205A001744112A45385B773E678B9FC6E6BFEFFFCDFBFFD0FFFFBAF0FFDBFFFFD8FFFFBFE7FF6E98B8001742000012001B48002F6B022A6201295D043B781269B4",
+      "3E6B9B01215D01276A072E71082F7704277000165300133B00000F00001B00214925446C3A5B803E5D822D4B6E082A5200002B00001A00072C00275D003878023573042F6902316D0A4E98175BA7",
+      "406CA82A4C8309235F122A6D1536771B3D7E21488C2348860E30690A2148000E2C00001400000700000800000B00000F000732001C53002F7500337E00307200306B003374084795164E960A2C69"
       ]
   }
 }

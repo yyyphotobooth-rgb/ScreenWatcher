@@ -74,8 +74,6 @@ public class CollectChangeTests(ITestOutputHelper output)
     // ---- samples/: same HUD content over different scenery ----
 
     [Theory]
-    [InlineData("ammo", "smallB", "smallC")]   // 07356 / 00302; clouds differ
-    [InlineData("ammo", "dead27", "deadA8")]   // 00517 / 00906; lava moved
     [InlineData("kill", "dead27", "deadA8")]   // 133; lava and a dark streak behind the panel
     [InlineData("items", "dead27", "deadA8")]  // 291 570 48 13 5
     [InlineData("dialog", "dead27", "deadA8")] // same death dialog, explosion behind changed
@@ -88,9 +86,6 @@ public class CollectChangeTests(ITestOutputHelper output)
     // ---- samples/: different HUD content ----
 
     [Theory]
-    [InlineData("ammo", "live2", "live3")]         // machine gun 09008 -> 09003 (one digit)
-    [InlineData("ammo", "live1", "live2")]         // 09125/01188 -> 09008/01138
-    [InlineData("ammo", "smallC", "missileEmpty")] // missile counter turns red 00000
     [InlineData("kill", "live1", "live2")]         // 232 -> 235
     [InlineData("kill", "live2", "live3")]         // 235 -> 236 (one stroke)
     [InlineData("kill", "live1", "dead1024")]      // panel present -> absent
@@ -155,9 +150,9 @@ public class CollectChangeTests(ITestOutputHelper output)
     public void Identical_crop_is_no_change_and_size_mismatch_is_a_change()
     {
         var cfg = TestData.Config.Collect.Change;
-        var a = SampleSignature("live1", "ammo");
-        Assert.Equal(0, HudSignature.CountChanged(a, SampleSignature("live1", "ammo"), cfg.MaxShift));
-        Assert.False(HudSignature.Changed(a, SampleSignature("live1", "ammo"), cfg, HudScale.One));
+        var a = SampleSignature("live1", "kill");
+        Assert.Equal(0, HudSignature.CountChanged(a, SampleSignature("live1", "kill"), cfg.MaxShift));
+        Assert.False(HudSignature.Changed(a, SampleSignature("live1", "kill"), cfg, HudScale.One));
         Assert.True(HudSignature.Changed(a, SampleSignature("live1", "gauge"), cfg, HudScale.One));
         Assert.True(HudSignature.Changed(a, new HudSignature(), cfg, HudScale.One)); // nothing saved yet
     }

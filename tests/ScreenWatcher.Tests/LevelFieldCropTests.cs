@@ -105,8 +105,7 @@ public class LevelFieldCropTests(ITestOutputHelper output)
     public async Task Exp_test_starts_on_the_refusal_window_frames()
     {
         // Same path as the Discord command: LevelDetector reads the level, the runner the percentage.
-        var readings = new HudReadings();
-        var level = new LevelDetector(C, readings, new HudOptions());
+        var level = new LevelDetector(C);
         var runner = new ExpTestRunner(C, level.Reader);
         var t = runner.RequestStart(10, ExpTestService.SourceDiscord, T0);
         var events = new List<WatchEvent>();
@@ -132,7 +131,7 @@ public class LevelFieldCropTests(ITestOutputHelper output)
         // counted and a stall in 40..48.99 % could never alert.
         var readings = new HudReadings();
         var options = new HudOptions();
-        var level = new LevelDetector(C, readings, options);
+        var level = new LevelDetector(C);
         var stall = new ExpStallDetector(C, readings, options, () => level.LastLine);
         var frame = Crop("183131_733_level_change.png");
         var events = new List<WatchEvent>();
@@ -143,7 +142,7 @@ public class LevelFieldCropTests(ITestOutputHelper output)
             level.Process(frame, HudScale.One, now, events);
             stall.Process(frame, HudScale.One, now, events);
         }
-        Assert.Equal("Lv.89 · 48.25%", readings.Get(AlertIds.LevelUp).Text);
+        Assert.Equal(new LevelLine(89, 4825), level.LastLine);
         Assert.Single(events, e => e.AlertId == AlertIds.ExpStall);
     }
 }

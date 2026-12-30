@@ -10,7 +10,7 @@ using static ScreenWatcher.Tests.HudTestData;
 namespace ScreenWatcher.Tests;
 
 /// <summary>
-/// Percentage read on every poll (level row "Lv.N · P%") and the row "EXP ไม่ขยับเกิน N นาที".
+/// Percentage read on every poll and the row "EXP ไม่ขยับเกิน N นาที".
 /// </summary>
 public class ExpStallTests
 {
@@ -30,13 +30,11 @@ public class ExpStallTests
     [MemberData(nameof(LevelTests.LosslessPct), MemberType = typeof(LevelTests))]
     public void Every_poll_reads_the_percentage_on_lossless_frames(FullSample sample, int level, string pct)
     {
-        var readings = new HudReadings();
-        var d = new LevelDetector(C, readings, new HudOptions());
+        var d = new LevelDetector(C);
         d.Process(sample.Load(), HudScale.One, T0, []);
         Assert.Equal(level, d.LastLevel);
         Assert.Equal(level, d.LastLine?.Level);
         Assert.Equal(pct, d.LastLine?.PctText);
-        Assert.Equal($"Lv.{level} · {pct}%", readings.Get(AlertIds.LevelUp).Text);
     }
 
     [Fact]
@@ -54,58 +52,13 @@ public class ExpStallTests
         int read = 0;
         foreach (var f in Directory.GetFiles(Field(""), "*.jpg", SearchOption.AllDirectories))
         {
-            var readings = new HudReadings();
-            var d = new LevelDetector(C, readings, new HudOptions());
+            var d = new LevelDetector(C);
             d.Process(Load(f), HudScale.One, T0, []);
             if (d.LastLine?.PctHundredths is null) continue;
             Assert.Equal(byEye[Path.GetFileName(f)], d.LastLine.Value.PctText);
-            Assert.StartsWith($"Lv.{d.LastLevel} · ", readings.Get(AlertIds.LevelUp).Text);
             read++;
         }
         Assert.True(read >= 6, $"only {read} JPEG percentages read");
-    }
-
-    [Fact]
-    public void Level_row_text_with_and_without_the_percentage()
-    {
-        Assert.Equal("Lv.88 · 50.61%", LevelDetector.RowText(88, 5061));
-        Assert.Equal("Lv.89 · 3.14%", LevelDetector.RowText(89, 314));
-        Assert.Equal("Lv.89 · 0.05%", LevelDetector.RowText(89, 5));
-        Assert.Equal("Lv.89 · 100.00%", LevelDetector.RowText(89, 10000));
-        Assert.Equal("Lv.88", LevelDetector.RowText(88, null));
-
-        var readings = new HudReadings();
-        var d = new LevelDetector(C, readings, new HudOptions());
-        var ev = new List<WatchEvent>();
-        d.Update(88, T0, 1024, 768, ev, 5061);
-        Assert.Equal("Lv.88 · 50.61%", readings.Get(AlertIds.LevelUp).Text);
-        d.Update(88, T0.AddSeconds(1), 1024, 768, ev, null);   // level read, percentage not
-        Assert.Equal("Lv.88", readings.Get(AlertIds.LevelUp).Text);
-        d.Update(null, T0.AddSeconds(2), 1024, 768, ev, null);  // nothing read: still the last level, no percentage
-        Assert.Equal("Lv.88", readings.Get(AlertIds.LevelUp).Text);
-        Assert.Empty(ev);
-    }
-
-    [Fact]
-    public void Level_row_with_percentage_still_counts_as_a_value_for_the_unreadable_rule_and_statistics()
-    {
-        Assert.True(RowStats.TryValue("Lv.88 · 50.61%", out int v));
-        Assert.Equal(88, v);
-        Assert.True(RowStats.TryValue("Lv.88", out v));
-        Assert.Equal(88, v);
-
-        // The unreadable rule: a level row that showed "Lv.88 · 50.61%" and then "?" past the limit fires.
-        var readings = new HudReadings();
-        var options = new HudOptions();
-        options.SetThreshold(AlertIds.Unreadable, 2);
-        var u = new UnreadableDetector(C, readings, options, () => 0);
-        var ev = new List<WatchEvent>();
-        readings.Set(AlertIds.LevelUp, "Lv.88 · 50.61%");
-        u.Process(T0, 1024, 768, ev);
-        readings.Set(AlertIds.LevelUp, RowReading.Unknown);
-        for (int s = 1; s <= 10; s++) u.Process(T0.AddSeconds(s), 1024, 768, ev);
-        Assert.Contains(ev, e => e.AlertId == AlertIds.Unreadable && e.Unreadable!.Any(r => r.Id == AlertIds.LevelUp));
-        Assert.DoesNotContain(C.Unreadable.Rows, r => r[0] == AlertIds.ExpStall);
     }
 
     // ------------------------------------------------------------- stall row
@@ -291,9 +244,6 @@ public class ExpStallTests
             loaded.Thresholds[AlertIds.ExpStall] = 121;   // out of range: the default
             Assert.Equal(5, AlertRowCatalog.Threshold(loaded, spec));
 
-            // Row order: right after the level-up row.
-            var ids = AlertRowCatalog.All.Select(s => s.Id).ToList();
-            Assert.Equal(ids.IndexOf(AlertIds.LevelUp) + 1, ids.IndexOf(AlertIds.ExpStall));
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }

@@ -11,10 +11,11 @@ Discord bot (Discord.Net, runs inside the app).
   process. The game runs an anti-cheat ("KAZE Guard"). If capture is blocked, stop and report;
   never work around it.
   **Single exception (owner's decision, 2026-12-30; the game staff confirmed input automation is
-  allowed): the owner-only, opt-in gun swap in `src/ScreenWatcher/GunSwap`** may send mouse/keyboard
+  allowed): the three owner-only, opt-in modes in `src/ScreenWatcher/GunSwap`** (gun swap, auto ใบฟ้า, auto
+  บัพมอน 300 ตัว) may send mouse/keyboard
   events with SendInput. Nothing else may, and the rest of the rule holds there too (no injection,
-  memory reading, hooks or focus stealing). It exists only with the owner flag file, is off at every
-  start, and its input code stays in `GunInput.cs`. Never extend it without the owner's explicit word.
+  memory reading, hooks or focus stealing). They exist only with the owner flag file, are off at every
+  start, share one action queue, and their input code stays in `GunInput.cs`. Never extend it without the owner's explicit word.
 - Keep CPU and RAM minimal (1 poll/second, reuse buffers, no per-tick allocations of frames).
 - Test only what a task touches. No full build matrix, no publish.
 - Never release or delete anything without the owner's explicit word. Pushing to origin main
@@ -27,21 +28,21 @@ Discord bot (Discord.Net, runs inside the app).
   captured frame. PrintWindow is not used (it made the game flash white).
 - `src/ScreenWatcher/Detection`: `IFrameDetector` (add new frame detectors here, e.g. ammo), death
   analyzer + detector, game-drop detector.
-- `src/ScreenWatcher/Detection/Hud`: HUD value readers and their alert logic (`IHudDetector`): ammo
-  counters, fuel arc, kill counter, item bar. Digit shapes for ammo/kill are in `glyphs.json`, item
-  icons in `icons.json` (both built from the labelled crops in `samples/labelled`); item counts are
+- `src/ScreenWatcher/Detection/Hud`: HUD value readers and their alert logic (`IHudDetector`): kill
+  counter, item bar, buffs, war pillars, level line. Digit shapes for the kill counter are in `glyphs.json`,
+  item icons in `icons.json` (both built from the labelled crops in `samples/labelled`); item counts are
   Tahoma digits rendered at start-up (`CountFont.cs`). Readings measured so far and what is still
-  unverified: `samples/README.md`. Also here: the level-up quest panel (`QuestPanel*.cs`, its own
-  message instead of the generic unreadable one) and the system message box (`SystemMessage.cs`,
-  `InventoryDetector.cs`: row "ช่องเก็บของเต็ม", phrase matched as Tahoma 12 px, latched until the
-  row's "รีเซ็ต" button or Discord /reset). Buffs (`BuffDetector.cs`, one class, own config each):
+  unverified: `samples/README.md`. `LevelDetector` reads the level line every poll for the EXP stall row and the
+  EXP test only (no row, no alert). Removed in 1.6 for everyone: rows กระสุนปืนกลหมด, มิสไซล์หมด, น้ำมันต่ำกว่า,
+  ช่องเก็บของเต็ม (+ "รีเซ็ต", Discord /reset), เลเวลอัพ, and the quest panel; old settings keys are dropped on load.
+  Buffs (`BuffDetector.cs`, one class, own config each):
   "บัพมอน 300 ตัว" (EXP card, blue winged emblem, detectors.json `expCard`, id kept from 1.2) and
   "ใบฟ้า" (light blue card, `blueCard`, replaced the handshake buff in 1.4; old checkbox value migrated); emblem top rows searched along the whole top buff bar;
   "บัพมอน 300 ตัว ครบ 30 นาทีแล้ว" / "ใบฟ้าหมดแล้ว" after 10 s absent; lines 2 and 3 of the kill row, own checkboxes,
   "ตอนนี้" มีบัพ / ไม่มีบัพ; not in the unreadable rule. Alert picture = buff bar only (`buffBar`:
   from x 250, 22 rows, right end follows the yellow countdown text).
   Occlusion rule (all HUD rows): "empty/low" only on a positive read (digits read confidently, an
-  item slot that positively looks empty, 00000 in the red digits); anything drawn over a part
+  item slot that positively looks empty); anything drawn over a part
   (tooltip, window, cursor) is unreadable and keeps the last value. Kill counter: the panel exists
   only while an EXP card is in use; done = last value >= 295 then no panel for 10 s; row shows
   "ครบแล้ว" / "ไม่มี"; only tooltip text over it makes it unreadable.
@@ -72,6 +73,14 @@ Discord bot (Discord.Net, runs inside the app).
   in front and the user holds no mouse button / Shift / Ctrl / Alt; 2 failed swaps in a row -> off +
   Discord message; game window gone -> off. The game refuses a swap for ~20 s after the last one
   ("เวลาใช้ซ้ำ"), so no timer below ~21 s. Journal: `gun_swap`. Tests always fake `IGunInput`.
+  Auto buffs (detectors.json `autoBuff`, `BuffModes`; lines directly under their buff lines, own Discord messages, sent
+  even when the buff's own alert is off): `BlueCardMode` "เติมใบฟ้าอัตโนมัติ": ใบฟ้า gone >= 10 s -> key of the first of
+  the ten ITEM BAR slots showing the icon (never the inventory). `MonsterBuffMode` "กดบัพมอน 300 ตัวอัตโนมัติ": buff
+  gone >= 10 s AND no kill panel >= 10 s (works without having seen a count; tooltip text over it = unknown) -> open the
+  inventory, wheel to the bottom, double-click the card by picture, wheel to the top until the guns show. Both: only with
+  the item bar seen and the ship alive for 10 s; buff must be back within 5 s; failure = message now and every 30 min,
+  next try after 30 min (none left on the bar: used as soon as one appears). `OwnerActionQueue`: a mode holds it from its
+  first input until the result is checked; the gun swap ignores frames meanwhile. Journal: `auto_buff`.
 - `src/ScreenWatcher/Collection`: optional "Collect data" mode (HUD crops + full frames saved to
   %LOCALAPPDATA%\ScreenWatcher\collect, size-capped; writes on a background thread).
 - `src/ScreenWatcher/Diagnostics`: field-trial diagnostics, all under %LOCALAPPDATA%\ScreenWatcher:
@@ -81,7 +90,7 @@ Discord bot (Discord.Net, runs inside the app).
   detectors.json `diagnostics`.
 - `src/ScreenWatcher/Alerts`: event -> Thai text + PNG (death: full client frame; HUD rows: crop of
   that HUD part), queued and sent with retries.
-- `src/ScreenWatcher/Bot`: Discord bot (Guilds intent only, slash commands /ss, /miss, /reset, /exp). Token DPAPI-encrypted
+- `src/ScreenWatcher/Bot`: Discord bot (Guilds intent only, slash commands /ss, /miss, /exp). Token DPAPI-encrypted
   (`Config/TokenStore.cs`); never log or commit it (`Logging/AppLog` scrubs it).
 - `src/ScreenWatcher/ExpTest`: "ทดสอบ EXP" (button + Discord /exp): exp gained over N minutes from the
   level line's percentage (`LevelReader.ReadPercent`, read only while a test runs), kills from the

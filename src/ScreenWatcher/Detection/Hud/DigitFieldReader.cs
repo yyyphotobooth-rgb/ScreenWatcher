@@ -9,15 +9,14 @@ namespace ScreenWatcher.Detection.Hud;
 /// <param name="Digits">How many digit cells were filled (0 = the field is blank).</param>
 /// <param name="Score">Lowest per-digit match (normalised cross-correlation, 1 = perfect).</param>
 /// <param name="Margin">Smallest lead of a chosen digit over the next best digit.</param>
-/// <param name="Red">Ammo only: the digits are drawn in the red "empty" colours.</param>
-public readonly record struct DigitReading(bool Ok, int Value, int Digits, double Score, double Margin, bool Red)
+public readonly record struct DigitReading(bool Ok, int Value, int Digits, double Score, double Margin)
 {
-    public static readonly DigitReading Unreadable = new(false, 0, 0, 0, 0, false);
-    public override string ToString() => Ok ? $"{Value} ({Digits}d, score {Score:F2}, margin {Margin:F2}{(Red ? ", red" : "")})" : $"? (score {Score:F2}, margin {Margin:F2})";
+    public static readonly DigitReading Unreadable = new(false, 0, 0, 0, 0);
+    public override string ToString() => Ok ? $"{Value} ({Digits}d, score {Score:F2}, margin {Margin:F2})" : $"? (score {Score:F2}, margin {Margin:F2})";
 }
 
 /// <summary>
-/// Reads a number drawn in fixed-pitch cells (ammo counters, kill counter). Each cell is compared
+/// Reads a number drawn in fixed-pitch cells (kill counter). Each cell is compared
 /// with the ten digit templates by normalised cross-correlation of its "ink", at small offsets (the
 /// measured HUD scale is only accurate to ~0.5 %, and the game rounds each digit's position). Cells are sampled at 1.0-layout positions mapped through the HUD scale, so a stretched
 /// (blurred) HUD is read with the same templates. Allocates nothing per read.
@@ -125,9 +124,9 @@ public sealed class DigitFieldReader
             minMargin = Math.Min(minMargin, b1 - b2);
         }
 
-        if (digits == 0) return _c.AllowBlank ? new DigitReading(true, 0, 0, 0, 0, false) : DigitReading.Unreadable;
+        if (digits == 0) return _c.AllowBlank ? new DigitReading(true, 0, 0, 0, 0) : DigitReading.Unreadable;
         bool ok = minScore >= _c.MinScore && minMargin >= _c.MinMargin;
-        return new DigitReading(ok, value, digits, minScore, minMargin, ink == InkKind.AmmoRed);
+        return new DigitReading(ok, value, digits, minScore, minMargin);
     }
 
     /// <summary>Samples one cell on the 1.0-layout grid (shifted by dx, dy native pixels) into

@@ -34,7 +34,6 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
     readonly AppLog _log;
     readonly SsCommandHandler _ss;
     readonly MissCommandHandler? _miss;
-    readonly ResetCommandHandler? _reset;
     readonly ExpCommandHandler? _exp;
     readonly SemaphoreSlim _connectGate = new(1, 1);
     DiscordSocketClient? _client;
@@ -42,12 +41,11 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
     ulong? _registeredGuild;
     bool _stopping;
 
-    public DiscordBot(AppLog log, SsCommandHandler ss, MissCommandHandler? miss = null, ResetCommandHandler? reset = null, ExpCommandHandler? exp = null)
+    public DiscordBot(AppLog log, SsCommandHandler ss, MissCommandHandler? miss = null, ExpCommandHandler? exp = null)
     {
         _log = log;
         _ss = ss;
         _miss = miss;
-        _reset = reset;
         _exp = exp;
     }
 
@@ -146,7 +144,7 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
         try { ChannelsChanged?.Invoke(); } catch (Exception ex) { _log.Write("ChannelsChanged handler", ex); }
     }
 
-    /// <summary>Registers /ss (and /miss, /reset) for the chosen server only (guild commands appear immediately).</summary>
+    /// <summary>Registers /ss (and /miss, /exp) for the chosen server only (guild commands appear immediately).</summary>
     public async Task EnsureSlashCommandAsync()
     {
         var client = _client;
@@ -165,11 +163,6 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
                     .WithDescription(MissCommandHandler.CommandDescription)
                     .AddOption(MissCommandHandler.NoteOption, ApplicationCommandOptionType.String, MissCommandHandler.NoteDescription, isRequired: false)
                     .Build());
-            if (_reset is not null)
-                await guild.CreateApplicationCommandAsync(new SlashCommandBuilder()
-                    .WithName(ResetCommandHandler.CommandName)
-                    .WithDescription(ResetCommandHandler.CommandDescription)
-                    .Build());
             if (_exp is not null)
                 await guild.CreateApplicationCommandAsync(new SlashCommandBuilder()
                     .WithName(ExpCommandHandler.CommandName)
@@ -177,13 +170,20 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
                     .AddOption(ExpCommandHandler.ValueOption, ApplicationCommandOptionType.String, ExpCommandHandler.ValueDescription, isRequired: false)
                     .Build());
             _registeredGuild = gid;
-            _log.Write($"/ss{(_miss is null ? "" : ", /miss")}{(_reset is null ? "" : ", /reset")}{(_exp is null ? "" : ", /exp")} registered for server {gid}");
+            _log.Write($"/ss{(_miss is null ? "" : ", /miss")}{(_exp is null ? "" : ", /exp")} registered for server {gid}");
         }
         catch (Exception ex)
         {
             _log.Write("Could not register slash commands", ex);
             ReportProblem($"slash command registration failed: {ex.GetType().Name}: {ex.Message}");
         }
+        // /reset was removed in 1.6: take this bot's old registration out of the server's list.
+        try
+        {
+            foreach (var old in await guild.GetApplicationCommandsAsync())
+                if (old.Name == "reset") await old.DeleteAsync();
+        }
+        catch (Exception ex) { _log.Write("Could not remove the old /reset command", ex); }
     }
 
     async Task HandleSlashAsync(SocketSlashCommand cmd)
@@ -193,7 +193,6 @@ public sealed class DiscordBot : IAlertSink, IAsyncDisposable
             var i = new SocketSlashAdapter(cmd);
             if (await _ss.HandleAsync(i)) return;
             if (_miss is not null && await _miss.HandleAsync(i)) return;
-            if (_reset is not null && await _reset.HandleAsync(i)) return;
             if (_exp is not null) await _exp.HandleAsync(i);
         }
         catch (Exception ex)

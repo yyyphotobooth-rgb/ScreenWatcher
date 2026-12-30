@@ -5,7 +5,7 @@ using ScreenWatcher.Imaging;
 
 namespace ScreenWatcher.Detection.Hud;
 
-/// <summary>A HUD value reader with alert logic (ammo, fuel, kill counter, items). Runs on the
+/// <summary>A HUD value reader with alert logic (kill counter, items, buffs, ...). Runs on the
 /// polling thread once per poll.</summary>
 public interface IHudDetector
 {

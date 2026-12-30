@@ -135,7 +135,6 @@ public sealed class MainForm : Form
         _bot = new DiscordBot(_log,
             new SsCommandHandler(_watcher.Snapshot, () => _bot!.ChosenChannelId, o => _diag.OnCommand(SsCommandHandler.CommandName, o)),
             new MissCommandHandler(_diag.RecordMiss, () => _bot!.ChosenChannelId, o => _diag.OnCommand(MissCommandHandler.CommandName, o)),
-            new ResetCommandHandler(_watcher.ResetInventoryFull, () => _bot!.ChosenChannelId, o => _diag.OnCommand(ResetCommandHandler.CommandName, o)),
             new ExpCommandHandler(_exp, () => _bot!.ChosenChannelId, config.ExpTest.DefaultMinutes, config.ExpTest.MinMinutes, config.ExpTest.MaxMinutes,
                 o => _diag.OnCommand(ExpCommandHandler.CommandName, o)))
         {
@@ -154,10 +153,11 @@ public sealed class MainForm : Form
         _watcher.EventRaised += OnWatchEvent;
         if (_watcher.GunSwap is { } gunSwap)
             gunSwap.Logged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
+        foreach (var mode in _watcher.BuffModes)
+            mode.Logged += (name, fields) => _diag.Journal.Write("auto_buff", [("mode", mode.AlertId), ("event", name), .. fields]);
         _watcher.Polled += _diag.OnPolled;
         _watcher.Rearmed += _diag.OnRearmed;
         _watcher.UnreadableRecovered += _diag.OnUnreadableRecovered;
-        _watcher.LevelIgnored += _diag.OnLevelIgnored;
         _bot.StatusChanged += s => { _diag.OnDiscordStatus(s.State.ToString(), s.Reason); OnUi(() => { UpdateDiscordTile(); UpdateBotStatus(); RefreshChannels(); }); };
         _bot.Problem += _diag.OnDiscordProblem;
         _bot.ChannelsChanged += () => OnUi(RefreshChannels);
@@ -244,6 +244,7 @@ public sealed class MainForm : Form
                 _watcher.Options.SetEnabled(spec.Id, row.AlertEnabled);
                 foreach (var sub in spec.Subs ?? [])
                 {
+                    if (sub.Mode) continue;   // a mode's switch: off at every start, never written to the settings
                     row.SetSubAlertEnabled(sub.Id, _settings.IsAlertEnabled(sub.Id));
                     _watcher.Options.SetEnabled(sub.Id, row.GetSubAlertEnabled(sub.Id));
                 }
@@ -251,6 +252,7 @@ public sealed class MainForm : Form
                 {
                     row.SubAlertToggled += (r, subId, on) =>
                     {
+                        if (_watcher.BuffModes.FirstOrDefault(m => m.AlertId == subId) is { } mode) { SetBuffMode(mode, on); return; }
                         _settings.SetAlertEnabled(subId, on);
                         _watcher.Options.SetEnabled(subId, on);
                         SaveSettings();
@@ -279,13 +281,6 @@ public sealed class MainForm : Form
                         _diag.OnSetting($"alert.{r.Spec.Id}.threshold", v);
                     };
                 }
-                if (spec.ResetButton)
-                    row.ResetClicked += _ =>
-                    {
-                        bool was = _watcher.ResetInventoryFull();
-                        _log.Write($"Inventory full reset (button; was latched: {was})");
-                        _diag.OnCommand("reset", was ? "button_reset" : "button_not_latched");
-                    };
                 if (spec.SideChooser)
                 {
                     row.WatchRight = _settings.WatchRight.GetValueOrDefault(spec.Id);
@@ -345,6 +340,15 @@ public sealed class MainForm : Form
         swap.On = on;
         _log.Write($"Gun swap: {(on ? "on" : "off")}");
         _diag.OnSetting("gun_swap", on);
+        UpdateRows();
+    }
+
+    void SetBuffMode(BuffMode mode, bool on)
+    {
+        if (mode.On == on) return;
+        mode.On = on;
+        _log.Write($"{mode.AlertId}: {(on ? "on" : "off")}");
+        _diag.OnSetting(mode.AlertId, on);
         UpdateRows();
     }
 
@@ -741,11 +745,15 @@ public sealed class MainForm : Form
                     r.SetReached(now.Reached);
                     r.SetChooserVisible(now.TwoFound);
                     if (r.Spec.Id == AlertIds.Unreadable) r.SetNowList(now.Text, now.Text is "ปกติ" or "—" ? null : Theme.WarnValue);
-                    else if (r.Spec.Id == AlertIds.InventoryFull) r.SetNow(now.Text, now.Reached ? Theme.WarnValue : null);
                     else if (r.Spec.Id == AlertIds.WarPillar) r.SetNowList(now.Text, separator: " · ");
                     else r.SetNow(now.Text);
                     foreach (var sub in r.Spec.Subs ?? [])
-                        r.SetSubNow(sub.Id, _watcher.Readings.Get(sub.Id).Text);
+                        if (!sub.Mode) r.SetSubNow(sub.Id, _watcher.Readings.Get(sub.Id).Text);
+                    foreach (var mode in r.Spec.Id == AlertIds.Kill300 ? _watcher.BuffModes : [])
+                    {
+                        r.SetSubAlertEnabled(mode.AlertId, mode.On);   // the mode can switch itself off
+                        r.SetSubNow(mode.AlertId, mode.On && _watcher.Paused ? "หยุดชั่วคราว" : mode.Status);
+                    }
                     if (_noSend)
                     {
                         string line = now.Text + (now.Reached ? " (reached)" : "") + (now.TwoFound ? " (two)" : "");
@@ -756,6 +764,7 @@ public sealed class MainForm : Form
                         }
                         foreach (var sub in r.Spec.Subs ?? [])
                         {
+                            if (sub.Mode) continue;
                             string subText = _watcher.Readings.Get(sub.Id).Text;
                             if (_loggedRows.TryGetValue(sub.Id, out var lastSub) && lastSub == subText) continue;
                             _loggedRows[sub.Id] = subText;
@@ -973,7 +982,6 @@ public sealed class MainForm : Form
     int? RowThreshold(string id) => id switch
     {
         AlertIds.Death or AlertIds.GameDropped => null,
-        AlertIds.GunAmmoEmpty or AlertIds.MissileEmpty => 0,
         AlertIds.Kill300 => _config.Kill.Target,
         _ => _watcher.ThresholdOf(id),
     };
@@ -999,7 +1007,7 @@ public sealed class MainForm : Form
         }
         _modeHint.Text = _collectMode switch
         {
-            CollectMode.Auto => "เก็บเฉพาะช่วงที่น่าสนใจ เช่น น้ำมันต่ำ ของใกล้หมด มีการเตือน หรืออ่านค่าไม่ได้",
+            CollectMode.Auto => "เก็บเฉพาะช่วงที่น่าสนใจ เช่น ของใกล้หมด มีการเตือน หรืออ่านค่าไม่ได้",
             CollectMode.Always => "เก็บภาพ HUD ตลอดเวลาที่เฝ้า (ไฟล์เยอะที่สุด)",
             _ => "ไม่เก็บภาพ HUD",
         };

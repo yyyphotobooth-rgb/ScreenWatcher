@@ -68,9 +68,7 @@ public sealed class DiagnosticsHub : IDisposable
 
     /// <summary>HUD row ids with a reader (the rows that get hourly statistics).</summary>
     public static IEnumerable<string> HudRowIds(WatcherConfig c) =>
-        new[] { AlertIds.GunAmmoEmpty, AlertIds.MissileEmpty, AlertIds.FuelLow }
-            .Concat(c.Items.Items.Select(i => i.Id))
-            .Append(AlertIds.Kill300);
+        c.Items.Items.Select(i => i.Id).Append(AlertIds.Kill300);
 
     /// <summary>Identifies this exact build: version, build-unique module id and the exe's write time.</summary>
     public static string BuildId
@@ -204,11 +202,6 @@ public sealed class DiagnosticsHub : IDisposable
         catch (Exception) { }
         return id;
     }
-
-    /// <summary>Polling thread: a stable level reading lower than the last one or more than the
-    /// allowed step above it was ignored (no alert).</summary>
-    public void OnLevelIgnored(int from, int to, string reason) =>
-        Journal.Write("level", ("event", "ignored"), ("from", from), ("to", to), ("reason", reason));
 
     /// <summary>Polling thread: a row reported by the "อ่านค่าไม่ได้" alert shows a value again.</summary>
     public void OnUnreadableRecovered(UnreadableRow r) =>

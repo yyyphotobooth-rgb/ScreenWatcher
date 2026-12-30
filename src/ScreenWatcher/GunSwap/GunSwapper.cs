@@ -13,11 +13,12 @@ namespace ScreenWatcher.GunSwap;
 /// for them (shortly before a swap is due and while one is verified). Acts only while the game is the foreground window.
 /// MaxFailures failed swaps in a row switch it off. Off when created: the state is never saved.
 /// </summary>
-public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateTime>? clock = null)
+public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateTime>? clock = null, OwnerActionQueue? queue = null)
 {
     public const string WaitForeground = "รอหน้าเกม";
 
     readonly InventoryReader _reader = new(config);
+    readonly OwnerActionQueue _queue = queue ?? new();
     readonly Func<DateTime> _clock = clock ?? (() => DateTime.Now);
     volatile bool _on, _restart;
     volatile string _status = "ปิด";
@@ -58,7 +59,14 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     /// <summary>One poll with a fresh frame. Returns the "stopped" alert when the mode switched itself off.</summary>
     public WatchEvent? Process(Frame frame, HudScale scale, DateTime now, IntPtr game)
     {
-        if (!_on) return null;
+        if (!_on) { _queue.Release(this); return null; }
+        if (_queue.BusyFor(this))
+        {
+            // Another mode is at work (it may have scrolled the grid): nothing seen now counts.
+            Interrupt();
+            _status = "รอคิว";
+            return null;
+        }
         // Extra polls do not repeat the expensive search of a frame without the inventory.
         bool search = (now - _lastMiss).Duration().TotalSeconds >= config.SearchSeconds;
         var view = _reader.Read(frame, scale, search);
@@ -111,8 +119,9 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     {
         // Stamped before the ~0.3 s click sequence: always the same distance to the click itself.
         var at = _clock();
+        if (!_queue.TryStart(this, at)) return false;
         _target = null;
-        if (!input.DoubleClick(game, target)) return false;
+        if (!input.DoubleClick(game, target)) { _queue.Release(this); return false; }
         _blockedSince = _unconfirmed = null;
         _clickedAt = _lastPoll = at;
         return true;
@@ -125,6 +134,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         if (_restart)
         {
             _restart = false;
+            _queue.Release(this);
             _gun = Gun.Unknown;
             _clickedAt = _blockedSince = _unconfirmed = _hiddenSince = null;
             _target = null;
@@ -134,6 +144,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         }
         _lastPoll = now;
         string? stop = Step(view, now, game);
+        if (_clickedAt is null) _queue.Release(this);   // swap verified or judged failed
         if (stop is null) return null;
         On = false;
         Log("stopped", ("reason", stop));
@@ -185,7 +196,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             if ((now - _hiddenSince.Value).TotalSeconds < config.HiddenSeconds) return null;
             if (!_keyPressed)
             {
-                if (input.UserBusy() || !input.PressInventoryKey(game)) return null;
+                if (input.UserBusy() || !_queue.PressInventoryKey(input, game, now)) return null;
                 _keyPressed = true;
                 _blockedSince = now;
                 Log("open_inventory");
@@ -242,6 +253,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     /// <summary>The game window is gone: off, so nothing is typed into the login screen later.</summary>
     public void GameGone()
     {
+        _queue.Release(this);
         if (!_on) return;
         On = false;
         Log("stopped", ("reason", "game window gone"));

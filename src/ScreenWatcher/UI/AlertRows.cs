@@ -12,15 +12,16 @@ namespace ScreenWatcher.UI;
 /// Rows with <see cref="Subs"/> have more lines: each with its own checkbox, label and "ตอนนี้" value
 /// (own alert id and saved on/off), e.g. the buffs under the kill counter.
 public sealed record AlertRowSpec(string Id, string Label, bool Implemented, string? Unit = null, int? DefaultThreshold = null,
-    int MaxThreshold = 9999, bool SideChooser = false, int MinThreshold = 0, bool ResetButton = false, bool WideNow = false, int NowWidth = 72,
+    int MaxThreshold = 9999, bool SideChooser = false, int MinThreshold = 0, bool WideNow = false, int NowWidth = 72,
     SubLine[]? Subs = null)
 {
     /// <summary>Row height at 96 dpi (36 per line when the row has sub-lines).</summary>
     public int Height => !Implemented ? 44 : Subs is { Length: > 0 } ? 36 * (Subs.Length + 1) : 48;
 }
 
-/// <summary>An extra line of a row: own alert id (settings key) and label.</summary>
-public sealed record SubLine(string Id, string Label);
+/// <summary>An extra line of a row: own alert id (settings key) and label. <c>Mode</c>: an owner-only mode's
+/// on/off switch instead (never saved, off at start).</summary>
+public sealed record SubLine(string Id, string Label, bool Mode = false);
 
 public static class AlertRowCatalog
 {
@@ -29,10 +30,7 @@ public static class AlertRowCatalog
     [
         new(AlertIds.Death, "ตาย", Implemented: true),
         new(AlertIds.GameDropped, "เกมส์หลุด", Implemented: true),
-        new(AlertIds.GunAmmoEmpty, "กระสุนปืนกลหมด", Implemented: true),
-        new(AlertIds.MissileEmpty, "มิสไซล์หมด", Implemented: true),
         new(AlertIds.AmmoBox, "กล่องเติมกระสุนเหลือ", Implemented: true, "กล่อง", 5),
-        new(AlertIds.FuelLow, "น้ำมันต่ำกว่า", Implemented: true, "%", 10, MaxThreshold: 100),
         new(AlertIds.FuelBottles, "ขวดน้ำมันเหลือ", Implemented: true, "ขวด", 2),
         new(AlertIds.MonsterCard, "บัตรกันมอนเหลือ", Implemented: true, "ใบ", 3),
         new(AlertIds.HpPotions, "ยาเลือดเหลือ", Implemented: true, "ชิ้น", 5, SideChooser: true),
@@ -44,10 +42,6 @@ public static class AlertRowCatalog
         // War pillars: one alert per pillar at N minutes left. "ตอนนี้": every timer left to right
         // ("00:15 · 00:42"; "00:15 +1" when they do not fit), ไม่มี, or ? (tooltip over a panel).
         new(AlertIds.WarPillar, "เสาวอ แจ้งเมื่อเหลือ", Implemented: true, "นาที", 10, MaxThreshold: 120, MinThreshold: 1, NowWidth: 118),
-        // "ตอนนี้": ปกติ / เต็ม (รอรีเซ็ต) (latched until "รีเซ็ต" or /reset) / ? (message box not seen).
-        new(AlertIds.InventoryFull, "ช่องเก็บของเต็ม", Implemented: true, ResetButton: true),
-        // "ตอนนี้": Lv.N · P% (Lv.N when the percentage is unreadable), or ? when the level line cannot be read.
-        new(AlertIds.LevelUp, "เลเวลอัพ", Implemented: true, WideNow: true),
         // "ตอนนี้": ปกติ, นิ่ง N นาที, or ? when the percentage cannot be read (detectors.json "expStall").
         new(AlertIds.ExpStall, "EXP ไม่ขยับเกิน", Implemented: true, "นาที", 5, MaxThreshold: 120, MinThreshold: 1, NowWidth: 100),
         // "ตอนนี้": ปกติ, or the short names of the rows over the limit (detectors.json "unreadable").
@@ -59,7 +53,16 @@ public static class AlertRowCatalog
     public static readonly AlertRowSpec GunSwap = new(AlertIds.GunSwap, "เปลี่ยนปืนอัตโนมัติ", Implemented: true, WideNow: true);
 
     /// <summary>The rows the main window shows.</summary>
-    public static IReadOnlyList<AlertRowSpec> Shown(bool owner) => owner ? [.. All, GunSwap] : All;
+    public static IReadOnlyList<AlertRowSpec> Shown(bool owner) =>
+        owner ? [.. All.Select(r => r.Subs is null ? r : r with { Subs = [.. r.Subs.SelectMany(WithMode)] }), GunSwap] : All;
+
+    /// <summary>The owner-only auto line goes directly under its buff's line.</summary>
+    static SubLine[] WithMode(SubLine s) => s.Id switch
+    {
+        AlertIds.ExpCard => [s, new(AlertIds.AutoExpCard, "กดบัพมอน 300 ตัวอัตโนมัติ", Mode: true)],
+        AlertIds.BlueCard => [s, new(AlertIds.AutoBlueCard, "เติมใบฟ้าอัตโนมัติ", Mode: true)],
+        _ => [s],
+    };
 
     public static AlertRowSpec Get(string id) => All.First(r => r.Id == id);
 
@@ -80,7 +83,6 @@ sealed class AlertRow : Control
     readonly Label _right = new() { AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Text = "ขวา", Visible = false, UseMnemonic = false, Cursor = Cursors.Hand };
     readonly InputBox? _threshold;
     readonly Label? _unit;
-    readonly Label? _reset;
     readonly Label _now = new() { AutoSize = false, TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
     // Extra lines (Spec.Subs): own checkbox, label and value each.
     readonly DarkCheck[] _subCheck = [];
@@ -98,8 +100,6 @@ sealed class AlertRow : Control
     public event Action<AlertRow, int>? ThresholdChanged;
     /// <summary>User picked ซ้าย (false) or ขวา (true).</summary>
     public event Action<AlertRow, bool>? SideChanged;
-    /// <summary>User clicked "รีเซ็ต" (rows with ResetButton).</summary>
-    public event Action<AlertRow>? ResetClicked;
     /// <summary>User switched an extra line's alert on/off (rows with Subs): the line's alert id.</summary>
     public event Action<AlertRow, string, bool>? SubAlertToggled;
 
@@ -137,17 +137,6 @@ sealed class AlertRow : Control
                 _threshold.Box.TextChanged += (_, _) => OnThresholdText();
                 _threshold.Box.Leave += (_, _) => _threshold.Box.Text = _thresholdValue.ToString();
             }
-        }
-
-        if (spec.ResetButton)
-        {
-            _reset = new Label
-            {
-                AutoSize = false, Text = "รีเซ็ต", Font = Theme.Small, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
-                Cursor = Cursors.Hand, AccessibleName = spec.Label + " (รีเซ็ต)", AccessibleRole = AccessibleRole.PushButton,
-            };
-            _reset.Click += (_, _) => ResetClicked?.Invoke(this);
-            Controls.Add(_reset);
         }
 
         if (spec.Subs is { Length: > 0 } subs && spec.Implemented)
@@ -306,7 +295,6 @@ sealed class AlertRow : Control
         foreach (var l in _subLabel) l.ForeColor = Theme.Text;
         foreach (var l in _subNow) l.ForeColor = Theme.Text;
         if (_unit is not null) _unit.ForeColor = _reachedOn ? Theme.WarnText : live ? Theme.Muted : Theme.Disabled;
-        if (_reset is not null) (_reset.BackColor, _reset.ForeColor) = (Theme.Primary, Theme.Text);
         if (_threshold is not null) { _threshold.BorderColor = _reachedOn ? Theme.WarnBorder : Theme.InputBorder; _threshold.Invalidate(); }
         // Chooser: the picked side is a filled pill, the other plain text.
         (_left.BackColor, _left.ForeColor) = !_watchRight ? (Theme.Primary, Theme.Text) : (bg, Theme.Muted);
@@ -339,25 +327,19 @@ sealed class AlertRow : Control
             {
                 int y = lh * (i + 1);
                 _subCheck[i].SetBounds(x, y + (lh - S(18)) / 2, S(18), S(18));
-                _subLabel[i].SetBounds(lx, y, vx - gap - lx, lh);
-                _subNow[i].SetBounds(vx, y, Width - pad - vx, lh);
+                // A label longer than its column takes what it needs from the value's (else it wraps and is cut).
+                int lw = Math.Max(vx - gap - lx, TextRenderer.MeasureText(_subLabel[i].Text, _subLabel[i].Font).Width + S(2));
+                _subLabel[i].SetBounds(lx, y, lw, lh);
+                _subNow[i].SetBounds(lx + lw + gap, y, Width - pad - (lx + lw + gap), lh);
             }
             _reached.Visible = false;
             return;
         }
         _now.SetBounds(nowX, 0, nowW, h);
         int labelRight = nowX - gap;
-        if (_reset is not null)
+        if (Spec.WideNow && _threshold is null)
         {
-            // "รีเซ็ต" in the threshold column; "ตอนนี้" takes the rest of it ("เต็ม (รอรีเซ็ต)" is long).
-            int tx = nowX - gap - thrW, bw = S(56);
-            _reset.SetBounds(tx, (h - S(28)) / 2, bw, S(28));
-            _now.SetBounds(tx + bw + S(6), 0, Width - pad - (tx + bw + S(6)), h);
-            labelRight = tx - gap;
-        }
-        else if (Spec.WideNow && _threshold is null)
-        {
-            // No threshold: "ตอนนี้" also takes the threshold column ("Lv.88 · 50.61%" is long).
+            // No threshold: "ตอนนี้" also takes the threshold column (the gun swap's status is long).
             int tx = nowX - gap - thrW;
             _now.SetBounds(tx, 0, Width - pad - tx, h);
             labelRight = tx - gap;

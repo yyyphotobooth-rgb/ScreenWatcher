@@ -52,18 +52,6 @@ public sealed class AutoCollectTests : IDisposable
     }
 
     [Fact]
-    public void A_fuel_below_30_percent_collects_the_gauge()
-    {
-        AssertOnThenOffAfterPost(AlertIds.FuelLow, "~29%", "gauge", AutoCollectRules.FuelLow);
-        _rows[AlertIds.FuelLow] = "~30%";
-        _rules.Evaluate(In(30));
-        Assert.Empty(Active());
-        _rows[AlertIds.FuelLow] = ">90%";
-        _rules.Evaluate(In(31));
-        Assert.Empty(Active());
-    }
-
-    [Fact]
     public void B_hud_scale_1_2_or_more_collects_every_region()
     {
         _rules.Evaluate(In(0, new HudScale(1.19, 1.19)));
@@ -93,16 +81,6 @@ public sealed class AutoCollectTests : IDisposable
         _rules.Evaluate(In(-5));
         Assert.Empty(Active());
         AssertOnThenOffAfterPost(AlertIds.AmmoBox, (threshold + 2).ToString(), "items", AutoCollectRules.ItemNear);
-    }
-
-    [Fact]
-    public void E_either_ammo_counter_below_50_collects_the_ammo_strip()
-    {
-        _rows[AlertIds.GunAmmoEmpty] = "50";
-        _rows[AlertIds.MissileEmpty] = "999";
-        _rules.Evaluate(In(-5));
-        Assert.Empty(Active());
-        AssertOnThenOffAfterPost(AlertIds.MissileEmpty, "49", "ammo", AutoCollectRules.AmmoLow);
     }
 
     [Fact]
@@ -166,21 +144,13 @@ public sealed class AutoCollectTests : IDisposable
         Assert.False(_rules.IsActive(R("kill")));
         Feed(AlertIds.Kill300, "149", 2);
         Assert.True(_rules.IsActive(R("kill")));
-
-        // Ammo: +1000 is allowed, +1001 is a jump.
-        Feed(AlertIds.GunAmmoEmpty, "2000", 2);
-        Feed(AlertIds.GunAmmoEmpty, "3000", 2);
-        Assert.False(_rules.IsActive(R("ammo")));
-        Feed(AlertIds.GunAmmoEmpty, "4001", 2);
-        Assert.True(_rules.IsActive(R("ammo")));
-        Assert.Equal(AutoCollectRules.Jump, _rules.RuleOf(R("ammo")));
     }
 
     // ------------------------------------------------------------------ with the collector
 
-    /// <summary>Noise; with <paramref name="hpRed"/> a block in the gauge's HP-red key colour, so
-    /// the gauge region's change test sees a change between the two frames.</summary>
-    static Frame Noise(int w, int h, int seed, bool hpRed)
+    /// <summary>Noise; with <paramref name="digits"/> a block in the kill counter's digit colour, so
+    /// the kill region's change test sees a change between the two frames.</summary>
+    static Frame Noise(int w, int h, int seed, bool digits)
     {
         using var bmp = new Bitmap(w, h);
         var rnd = new Random(seed);
@@ -190,9 +160,9 @@ public sealed class AutoCollectTests : IDisposable
             for (int i = 0; i < 300; i++)
                 using (var b = new SolidBrush(Color.FromArgb(rnd.Next(256), rnd.Next(256), rnd.Next(256))))
                     g.FillRectangle(b, rnd.Next(w), rnd.Next(h), 30, 12);
-            if (hpRed)
-                using (var red = new SolidBrush(Color.FromArgb(160, 4, 4)))
-                    g.FillRectangle(red, 20, 60, 120, 80);
+            if (digits)
+                using (var red = new SolidBrush(Color.FromArgb(255, 83, 15)))
+                    g.FillRectangle(red, w - 160, 332, 100, 28);
         }
         return Frame.FromBitmap(bmp, new Rectangle(0, 0, w, h));
     }
@@ -206,7 +176,7 @@ public sealed class AutoCollectTests : IDisposable
         var changes = new List<string>();
         var collector = new DataCollector(C.Collect, store, _rules, ring, C.Diagnostics.Auto.PreSeconds);
         collector.AutoChanged += (region, rule) => changes.Add($"{region}:{rule ?? "off"}");
-        var frames = new[] { Noise(1600, 1024, 1, hpRed: true), Noise(1600, 1024, 1, hpRed: false) };
+        var frames = new[] { Noise(1600, 1024, 1, digits: true), Noise(1600, 1024, 1, digits: false) };
 
         void Poll(int second)
         {
@@ -216,21 +186,21 @@ public sealed class AutoCollectTests : IDisposable
         }
 
         for (int s = 0; s < 20; s++) Poll(s);           // nothing true: nothing saved
-        _rows[AlertIds.FuelLow] = "~12%";
-        for (int s = 20; s < 25; s++) Poll(s);          // fuel low 20..24
-        _rows[AlertIds.FuelLow] = "~45%";
+        _rows[AlertIds.Kill300] = "295";
+        for (int s = 20; s < 25; s++) Poll(s);          // near 300: 20..24
+        _rows[AlertIds.Kill300] = "—";
         for (int s = 25; s < 60; s++) Poll(s);          // post window until 34, then off
         collector.Dispose();                            // waits for the writer
 
-        Assert.Equal(["gauge:fuel_low", "gauge:off"], changes);
+        Assert.Equal(["kill:kill_near", "kill:off"], changes);
         var rows = File.ReadAllLines(Path.Combine(_tmp, "collect", "2026-11-18", CollectStore.IndexFileName)).Skip(1)
             .Select(l => l.Split(',')).ToList();
-        Assert.All(rows, r => Assert.Equal("gauge", r[1]));
+        Assert.All(rows, r => Assert.Equal("kill", r[1]));
         var times = rows.Select(r => (int)(DateTime.Parse(r[0]) - T0).TotalSeconds).ToList();
-        var pre = rows.Where(r => r[7] == "pre+fuel_low").Select(r => (int)(DateTime.Parse(r[0]) - T0).TotalSeconds).ToList();
+        var pre = rows.Where(r => r[7] == "pre+kill_near").Select(r => (int)(DateTime.Parse(r[0]) - T0).TotalSeconds).ToList();
         Assert.Equal([11, 13, 15, 17, 19], pre);        // ring holds 11..20 (20 = now, saved live); one per 2 s
-        var live = rows.Where(r => r[7] != "pre+fuel_low").ToList();
-        Assert.All(live, r => Assert.EndsWith("+fuel_low", r[7]));
+        var live = rows.Where(r => r[7] != "pre+kill_near").ToList();
+        Assert.All(live, r => Assert.EndsWith("+kill_near", r[7]));
         var liveTimes = live.Select(r => (int)(DateTime.Parse(r[0]) - T0).TotalSeconds).ToList();
         Assert.Equal(20, liveTimes.Min());
         Assert.InRange(liveTimes.Max(), 32, 34);       // post window: last true at 24 s, +10 s

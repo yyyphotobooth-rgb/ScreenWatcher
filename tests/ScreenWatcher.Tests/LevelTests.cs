@@ -13,7 +13,7 @@ using static ScreenWatcher.Tests.HudTestData;
 namespace ScreenWatcher.Tests;
 
 /// <summary>
-/// Row "เลเวลอัพ": the level from the line "Lv.88 50.61%" at the bottom centre. Lossless frames show
+/// Level line (EXP stall row, EXP test): the level from the line "Lv.88 50.61%" at the bottom centre. Lossless frames show
 /// levels 85 (2026-11-18) and 88 (trial PNGs); the trial's JPEG evidence shows 87 -> 88 between
 /// 03:27 and 06:20 (the level-up that opened the quest panel).
 /// </summary>
@@ -213,137 +213,14 @@ public class LevelTests(ITestOutputHelper output)
         Assert.Null(Reader.ReadPercent(frame, HudScale.One, 87));
     }
 
-    // ------------------------------------------------------------- row logic
-
-    sealed class Rig
-    {
-        public readonly HudReadings Readings = new();
-        public readonly HudOptions Options = new();
-        public readonly LevelDetector D;
-        public readonly List<WatchEvent> Events = [];
-        public readonly List<string> Ignored = [];
-        int _t;
-        public Rig()
-        {
-            D = new LevelDetector(C, Readings, Options);
-            D.Ignored += (a, b, why) => Ignored.Add($"{a}->{b} {why}");
-        }
-        public void Feed(int? level, int polls = 1)
-        {
-            for (int i = 0; i < polls; i++) D.Update(level, T0.AddSeconds(_t++), 1024, 768, Events);
-        }
-        public string Now => Readings.Get(AlertIds.LevelUp).Text;
-    }
-
     [Fact]
-    public void First_stable_reading_is_the_baseline_and_a_higher_one_alerts_once_with_the_full_frame()
-    {
-        var r = new Rig();
-        Assert.Equal(RowReading.None, r.Now);
-        r.Feed(87, 5);
-        Assert.Empty(r.Events);
-        Assert.Equal("Lv.87", r.Now);
-        r.Feed(88, 2);                                  // two polls: not stable yet
-        Assert.Empty(r.Events);
-        r.Feed(88);
-        var e = Assert.Single(r.Events);
-        Assert.Equal("เลื่อนเลเวล! Lv.87 → Lv.88", e.Message);
-        Assert.Equal(AlertIds.LevelUp, e.AlertId);
-        Assert.Equal(new Rectangle(0, 0, 1024, 768), e.Crop);
-        Assert.Equal(T0.AddSeconds(7), r.D.LastAlertAt);
-        r.Feed(88, 20);
-        Assert.Single(r.Events);
-        r.Feed(90, 3);                                  // +2: still a level-up
-        Assert.Equal("เลื่อนเลเวล! Lv.88 → Lv.90", r.Events[^1].Message);
-    }
-
-    [Fact]
-    public void Lower_readings_and_big_jumps_are_ignored_and_journalled_once()
-    {
-        var r = new Rig();
-        r.Feed(88, 3);
-        r.Feed(86, 10);                                 // lower
-        r.Feed(88, 3);
-        r.Feed(95, 10);                                 // +7
-        Assert.Empty(r.Events);
-        Assert.Equal(["88->86 lower", "88->95 jump"], r.Ignored);
-        r.Feed(89, 3);                                  // the real next level still counts
-        Assert.Equal("เลื่อนเลเวล! Lv.88 → Lv.89", Assert.Single(r.Events).Message);
-    }
-
-    [Fact]
-    public void Unreadable_shows_a_question_mark_and_a_new_game_session_takes_a_new_baseline()
-    {
-        var r = new Rig();
-        r.Feed(null, 5);
-        Assert.Equal(RowReading.None, r.Now);           // never seen yet
-        r.Feed(87, 3);
-        r.Feed(null, 2);
-        Assert.Equal("Lv.87", r.Now);
-        r.Feed(null);
-        Assert.Equal(RowReading.Unknown, r.Now);
-
-        r.D.Reset();                                    // pause: baseline kept
-        r.Feed(88, 3);
-        Assert.Single(r.Events);
-
-        r.D.EndSession();                               // game lost and found again
-        r.Feed(89, 3);
-        Assert.Single(r.Events);                        // new baseline, no alert
-    }
-
-    [Fact]
-    public void Switched_off_row_sends_nothing_and_does_not_quiet_the_quest_panel()
-    {
-        var r = new Rig();
-        r.Options.SetEnabled(AlertIds.LevelUp, false);
-        r.Feed(87, 3);
-        r.Feed(88, 3);
-        Assert.Single(r.Events);                        // raised; the alert service drops it (row off)
-        Assert.Null(r.D.LastAlertAt);
-    }
-
-    [Fact]
-    public void Quest_panel_message_is_not_sent_within_60_s_of_a_level_up_alert()
-    {
-        var readings = new HudReadings();
-        var options = new HudOptions();
-        DateTime? levelUp = null;
-        var q = new QuestPanelDetector(C, readings, options, () => 10, quietUntil: () => levelUp?.AddSeconds(C.Level.QuestQuietSeconds));
-        var events = new List<WatchEvent>();
-        levelUp = T0;
-        for (int s = 1; s < 40; s++) q.Seen(T0.AddSeconds(s), 1024, 768, events);
-        Assert.Empty(events);                           // the level-up alert told the owner already
-        for (int s = 40; s < 43; s++) q.NotSeen();
-        for (int s = 100; s < 120; s++) q.Seen(T0.AddSeconds(s), 1024, 768, events);
-        Assert.Equal(C.QuestPanel.Message, Assert.Single(events).Message);   // a later appearance
-    }
-
-    [Fact]
-    public void Level_text_counts_as_a_value_for_statistics_and_the_unreadable_row()
-    {
-        Assert.True(RowStats.TryValue("Lv.88", out int v));
-        Assert.Equal(88, v);
-        var readings = new HudReadings();
-        var u = new UnreadableDetector(C, readings, new HudOptions(), () => 0);
-        foreach (var r in C.Unreadable.Rows) readings.Set(r[0], "20");
-        readings.Set(AlertIds.InventoryFull, "ปกติ");
-        readings.Set(AlertIds.LevelUp, "Lv.88");
-        var events = new List<WatchEvent>();
-        for (int s = 0; s < 5; s++) u.Process(T0.AddSeconds(s), 1024, 768, events);
-        readings.Set(AlertIds.LevelUp, RowReading.Unknown);
-        for (int s = 5; s < 30; s++) u.Process(T0.AddSeconds(s), 1024, 768, events);
-        Assert.Equal(AlertIds.LevelUp, Assert.Single(Assert.Single(events).Unreadable!).Id);
-    }
-
-    [Fact]
-    public void Its_alert_collects_the_level_region_which_is_not_in_the_ring()
+    public void The_stall_alert_collects_the_level_region_which_is_not_in_the_ring()
     {
         Assert.DoesNotContain(C.Collect.Regions, r => r.Name == "level");
         var rules = new AutoCollectRules(C, C.Collect.AllRegions.Select(r => r.Name).ToArray());
         int level = rules.IndexOf("level");
         Assert.True(level >= 0);
-        rules.NoteAlert(new WatchEvent(WatchEventKind.Hud, "x", T0, AlertIds.LevelUp, new Rectangle(0, 0, 1024, 768)));
+        rules.NoteAlert(new WatchEvent(WatchEventKind.Hud, "x", T0, AlertIds.ExpStall, new Rectangle(0, 0, 1024, 768)));
         rules.Evaluate(new AutoInputs(T0, HudScale.One, true, _ => RowReading.None, _ => 0));
         Assert.True(rules.IsActive(level));
         var rc = new CollectRegion(C.Collect.AllRegions.First(r => r.Name == "level"));

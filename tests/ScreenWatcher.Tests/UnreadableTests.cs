@@ -48,9 +48,7 @@ public sealed class UnreadableTests : IDisposable
     /// <summary>All rows show a value on seconds [0, 5): readable earlier in the session.</summary>
     void AllReadable()
     {
-        Set(AlertIds.GunAmmoEmpty, "12345");
-        Set(AlertIds.MissileEmpty, "00120");
-        Set(AlertIds.FuelLow, "~45%");
+        Set(AlertIds.WarPillar, "00:42 (100%)");
         foreach (var i in C.Items.Items) Set(i.Id, "20");
         Set(AlertIds.Kill300, "150");
         Poll(0, 5);
@@ -71,21 +69,21 @@ public sealed class UnreadableTests : IDisposable
     public void Readable_then_unknown_longer_than_the_limit_alerts_once_with_the_full_frame()
     {
         AllReadable();
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(5, 16);                                     // "?" since 5 s: 10 s at 15 s, not yet longer
         Assert.Empty(_events);
         Assert.Equal("ปกติ", _readings.Get(AlertIds.Unreadable).Text);
         Poll(16, 19);                                    // crosses at 16 s, combine window until 19 s
         Assert.Empty(_events);
-        Assert.Equal("น้ำมัน", _readings.Get(AlertIds.Unreadable).Text);
+        Assert.Equal("ขวดน้ำมัน", _readings.Get(AlertIds.Unreadable).Text);
         Poll(19, 20);
         var e = Assert.Single(_events);
         Assert.Equal(WatchEventKind.Hud, e.Kind);
         Assert.Equal(AlertIds.Unreadable, e.AlertId);
-        Assert.Equal("อ่านค่าไม่ได้ : น้ำมัน", e.Message);
+        Assert.Equal("อ่านค่าไม่ได้ : ขวดน้ำมัน", e.Message);
         Assert.Equal(new Rectangle(0, 0, 1024, 768), e.Crop);
         var row = Assert.Single(e.Unreadable!);
-        Assert.Equal((AlertIds.FuelLow, "น้ำมัน", 14.0), (row.Id, row.Name, row.Seconds));
+        Assert.Equal((AlertIds.FuelBottles, "ขวดน้ำมัน", 14.0), (row.Id, row.Name, row.Seconds));
         Poll(20, 120);                                   // still "?": no second message
         Assert.Single(_events);
 
@@ -100,18 +98,18 @@ public sealed class UnreadableTests : IDisposable
     public void Showing_a_value_again_re_arms_the_row_and_reports_the_recovery()
     {
         AllReadable();
-        Set(AlertIds.GunAmmoEmpty, "?");
+        Set(AlertIds.AmmoBox, "?");
         Poll(5, 20);
         Assert.Single(_events);
-        Set(AlertIds.GunAmmoEmpty, "12000");
+        Set(AlertIds.AmmoBox, "12000");
         Poll(20, 21);
         var rec = Assert.Single(_recovered);
-        Assert.Equal((AlertIds.GunAmmoEmpty, 15.0), (rec.Id, rec.Seconds));
+        Assert.Equal((AlertIds.AmmoBox, 15.0), (rec.Id, rec.Seconds));
         Assert.Equal("ปกติ", _readings.Get(AlertIds.Unreadable).Text);
-        Set(AlertIds.GunAmmoEmpty, "?");
+        Set(AlertIds.AmmoBox, "?");
         Poll(21, 40);
         Assert.Equal(2, _events.Count);
-        Assert.Equal("อ่านค่าไม่ได้ : ปืนกล", _events[1].Message);
+        Assert.Equal("อ่านค่าไม่ได้ : กล่องกระสุน", _events[1].Message);
     }
 
     [Fact]
@@ -131,18 +129,18 @@ public sealed class UnreadableTests : IDisposable
         // Another row in the same window still goes out, without the recovered one.
         Set(AlertIds.Kill300, "?");
         Poll(25, 30);
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(30, 39);                                    // kill crosses at 36 s (window until 39 s)
         Assert.Empty(_events);
         Set(AlertIds.Kill300, "80");                     // kill readable again at 39 s, before its message
         Poll(39, 45);                                    // fuel ("?" since 30 s) crosses at 41 s, sent at 44 s
         var e = Assert.Single(_events);
-        Assert.Equal("อ่านค่าไม่ได้ : น้ำมัน", e.Message);
+        Assert.Equal("อ่านค่าไม่ได้ : ขวดน้ำมัน", e.Message);
 
         // A row that recovers after its message was sent is reported as recovered, as before.
-        Set(AlertIds.FuelLow, "~40%");
+        Set(AlertIds.FuelBottles, "40");
         Poll(45, 46);
-        Assert.Equal(AlertIds.FuelLow, Assert.Single(_recovered).Id);
+        Assert.Equal(AlertIds.FuelBottles, Assert.Single(_recovered).Id);
     }
 
     [Fact]
@@ -151,19 +149,19 @@ public sealed class UnreadableTests : IDisposable
         AllReadable();
         Set(AlertIds.Kill300, "?");                      // crosses at 16 s
         Poll(5, 7);
-        Set(AlertIds.GunAmmoEmpty, "?");                 // crosses at 18 s
+        Set(AlertIds.AmmoBox, "?");                 // crosses at 18 s
         Set(AlertIds.HpPotions, "?");                    // crosses at 18 s
         Poll(7, 9);
-        Set(AlertIds.FuelLow, "?");                      // crosses at 20 s: after the window (16..19)
+        Set(AlertIds.FuelBottles, "?");                      // crosses at 20 s: after the window (16..19)
         Poll(9, 30);
 
         Assert.Equal(2, _events.Count);
-        Assert.Equal("อ่านค่าไม่ได้ : ปืนกล, ยาเลือด, นับมอน", _events[0].Message);   // table order
+        Assert.Equal("อ่านค่าไม่ได้ : กล่องกระสุน, ยาเลือด, นับมอน", _events[0].Message);   // table order
         Assert.Equal(T0.AddSeconds(19), _events[0].Time);
-        Assert.Equal([AlertIds.GunAmmoEmpty, AlertIds.HpPotions, AlertIds.Kill300], _events[0].Unreadable!.Select(r => r.Id));
-        Assert.Equal("อ่านค่าไม่ได้ : น้ำมัน", _events[1].Message);
+        Assert.Equal([AlertIds.AmmoBox, AlertIds.HpPotions, AlertIds.Kill300], _events[0].Unreadable!.Select(r => r.Id));
+        Assert.Equal("อ่านค่าไม่ได้ : ขวดน้ำมัน", _events[1].Message);
         Assert.Equal(T0.AddSeconds(23), _events[1].Time);
-        Assert.Equal("ปืนกล, น้ำมัน, ยาเลือด, นับมอน", _readings.Get(AlertIds.Unreadable).Text);
+        Assert.Equal("กล่องกระสุน, ขวดน้ำมัน, ยาเลือด, นับมอน", _readings.Get(AlertIds.Unreadable).Text);
     }
 
     [Fact]
@@ -176,15 +174,15 @@ public sealed class UnreadableTests : IDisposable
         // Kill panel not shown.
         Set(AlertIds.Kill300, RowReading.None);
         // Row switched off by the user.
-        _options.SetEnabled(AlertIds.MissileEmpty, false);
-        Set(AlertIds.MissileEmpty, "?");
+        _options.SetEnabled(AlertIds.WarPillar, false);
+        Set(AlertIds.WarPillar, "?");
         Poll(5, 60);
         // An item that left the bar must show a value again before "?" counts.
         Set(AlertIds.AmmoBox, "?");
         Poll(60, 90);
         // A row that never showed a value in this session.
         _d.EndSession();
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(90, 130);
         Assert.Empty(_events);
         Assert.Equal("ปกติ", _readings.Get(AlertIds.Unreadable).Text);
@@ -208,7 +206,7 @@ public sealed class UnreadableTests : IDisposable
     {
         _options.SetThreshold(AlertIds.Unreadable, 20);
         AllReadable();
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(5, 25);                                     // 20 s at 25 s: not longer yet
         Assert.Empty(_events);
         Poll(25, 30);                                    // crosses at 26, sent at 29
@@ -233,17 +231,17 @@ public sealed class UnreadableTests : IDisposable
     public void Disabled_row_and_paused_watcher_stay_silent()
     {
         AllReadable();
-        _options.SetEnabled(AlertIds.FuelLow, false);
-        Set(AlertIds.FuelLow, "?");
+        _options.SetEnabled(AlertIds.FuelBottles, false);
+        Set(AlertIds.FuelBottles, "?");
         Poll(5, 40);
         Assert.Empty(_events);
 
         // Paused: the watcher stops polling and resets the rows (Interrupt). A crossing waiting in
         // the combine window is dropped too.
-        _options.SetEnabled(AlertIds.FuelLow, true);
-        Set(AlertIds.FuelLow, "~40%");
+        _options.SetEnabled(AlertIds.FuelBottles, true);
+        Set(AlertIds.FuelBottles, "40");
         Poll(40, 41);
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(41, 53);                                    // crossed at 52, window until 55
         _d.Interrupt();
         Assert.Equal("—", _readings.Get(AlertIds.Unreadable).Text);
@@ -259,7 +257,7 @@ public sealed class UnreadableTests : IDisposable
         var sent = new List<WatchEvent>();
         AllReadable();
         drop.Update(true, T0);
-        Set(AlertIds.GunAmmoEmpty, "?");
+        Set(AlertIds.AmmoBox, "?");
         Poll(5, 17);                                     // crossed at 16, window open
         // Game window gone: the watcher ends the session and resets the rows.
         for (int s = 17; s < 40; s++)
@@ -291,14 +289,14 @@ public sealed class UnreadableTests : IDisposable
         _d.Recovered += hub.OnUnreadableRecovered;
 
         AllReadable();
-        Set(AlertIds.GunAmmoEmpty, "?");
-        Set(AlertIds.FuelLow, "?");
+        Set(AlertIds.AmmoBox, "?");
+        Set(AlertIds.FuelBottles, "?");
         Poll(5, 20);
         var e = Assert.Single(_events);
         using var bmp = new Bitmap(1024, 768);
         var frame = Frame.FromBitmap(bmp, new Rectangle(0, 0, 1024, 768));
         string id = hub.OnAlert(e, frame, AlertResults.SendingOff, null);
-        Set(AlertIds.FuelLow, "~40%");
+        Set(AlertIds.FuelBottles, "40");
         Poll(20, 21);
         Assert.True(hub.Evidence.WaitIdle(TimeSpan.FromSeconds(10)));
         hub.Dispose();
@@ -306,7 +304,7 @@ public sealed class UnreadableTests : IDisposable
         var recs = Records(jroot);
         var alert = recs.Single(r => r.GetProperty("type").GetString() == "alert");
         Assert.Equal(AlertIds.Unreadable, alert.GetProperty("row").GetString());
-        Assert.Equal("ปืนกล, น้ำมัน", alert.GetProperty("value").GetString());
+        Assert.Equal("กล่องกระสุน, ขวดน้ำมัน", alert.GetProperty("value").GetString());
         var files = alert.GetProperty("evidence").EnumerateArray().Select(x => x.GetString()!).ToList();
         Assert.Equal(["2026-11-18/120019_000_unreadable_full.jpg"], files);           // no duplicate "crop"
         Assert.True(File.Exists(Path.Combine(eroot, files[0])));
@@ -315,13 +313,13 @@ public sealed class UnreadableTests : IDisposable
         Assert.Equal(2, u.Count);
         Assert.Equal("occurred", u[0].GetProperty("event").GetString());
         Assert.Equal(id, u[0].GetProperty("alert_id").GetString());
-        Assert.Equal([AlertIds.GunAmmoEmpty, AlertIds.FuelLow], u[0].GetProperty("rows").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal([AlertIds.AmmoBox, AlertIds.FuelBottles], u[0].GetProperty("rows").EnumerateArray().Select(x => x.GetString()));
         Assert.Equal([14.0, 14.0], u[0].GetProperty("seconds").EnumerateArray().Select(x => x.GetDouble()));
         Assert.Equal(10, u[0].GetProperty("limit").GetInt32());
         Assert.Equal("recovered", u[1].GetProperty("event").GetString());
-        Assert.Equal([AlertIds.FuelLow], u[1].GetProperty("rows").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal([AlertIds.FuelBottles], u[1].GetProperty("rows").EnumerateArray().Select(x => x.GetString()));
         Assert.Equal([15.0], u[1].GetProperty("seconds").EnumerateArray().Select(x => x.GetDouble()));
-        Assert.Equal("~40%", u[1].GetProperty("value").GetString());
+        Assert.Equal("40", u[1].GetProperty("value").GetString());
     }
 
     // ------------------------------------------------------------------ auto collection, rule g
@@ -349,11 +347,11 @@ public sealed class UnreadableTests : IDisposable
         }
 
         AllReadable();
-        Set(AlertIds.GunAmmoEmpty, "?");                 // crosses at 16 s, still "?" at 46 s
+        Set(AlertIds.AmmoBox, "?");                 // crosses at 16 s, still "?" at 46 s
         Run(5, 30);
-        Set(AlertIds.FuelLow, "?");                      // crosses at 41 s, back to a value at 60 s
+        Set(AlertIds.FuelBottles, "?");                      // crosses at 41 s, back to a value at 60 s
         Run(30, 60);
-        Set(AlertIds.FuelLow, "~40%");
+        Set(AlertIds.FuelBottles, "40");
         Run(60, 100);
         collector.Dispose();
 
@@ -362,8 +360,8 @@ public sealed class UnreadableTests : IDisposable
         Assert.All(full, r => Assert.Equal("event+unknown", r[7]));
         Assert.Equal([16, 41, 46], full.Select(r => (int)(DateTime.Parse(r[0]) - T0).TotalSeconds));
         Assert.EndsWith("_unreadable_later.png", full[2][2]);
-        // The gun row's region is collected under rule g while it is over the limit.
+        // The ammo box row's region is collected under rule g while it is over the limit.
         Assert.Contains(File.ReadAllLines(Path.Combine(_tmp, "collect", "2026-11-18", CollectStore.IndexFileName)),
-            l => l.Contains(",ammo,") && l.EndsWith("+unknown"));
+            l => l.Contains(",items,") && l.EndsWith("+unknown"));
     }
 }
