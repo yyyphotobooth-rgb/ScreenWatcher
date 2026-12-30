@@ -22,7 +22,7 @@ public abstract class InventoryBuffMode(AutoBuffConfig config, IGunInput input, 
     enum Step { Open, Find, Back }
 
     Step _step;
-    bool _keyPressed, _cancelled, _scrolled;
+    bool _keyPressed, _cancelled, _scrolled, _refused;
     int _hidden, _upTries, _upPolls;
     double _spent;               // seconds of this step in which input was possible
     DateTime _lastPoll;
@@ -40,7 +40,7 @@ public abstract class InventoryBuffMode(AutoBuffConfig config, IGunInput input, 
             if (waitFor is not null) { Status = waitFor; return null; }
             if (!Queue.TryStart(this, p.Now)) { Status = WaitQueue; return null; }
             _step = Step.Open;
-            _keyPressed = _cancelled = _scrolled = false;
+            _keyPressed = _cancelled = _scrolled = _refused = false;
             _hidden = 0;
             _spent = 0;
             _clickedAt = null;
@@ -49,11 +49,11 @@ public abstract class InventoryBuffMode(AutoBuffConfig config, IGunInput input, 
             Log("start");
         }
 
-        // Time with the ship dead, the game behind another window or a button held by the user does not count.
-        bool free = p.Alive && Input.IsForeground(p.Game) && !Input.UserBusy();
+        // Time with the ship dead or the user in the way does not count.
+        bool free = p.Alive && !Input.MustWait(p.Game);
         if (free) _spent += Math.Clamp((p.Now - _lastPoll).TotalSeconds, 0, 2);
         _lastPoll = p.Now;
-        if (!free) { Status = !p.Alive ? "รอยานเกิดใหม่" : Input.IsForeground(p.Game) ? WaitRelease : GunSwapper.WaitForeground; return null; }
+        if (!free) { Status = !p.Alive ? "รอยานเกิดใหม่" : WaitText; return null; }
 
         Status = working;
         var view = look();
@@ -88,10 +88,12 @@ public abstract class InventoryBuffMode(AutoBuffConfig config, IGunInput input, 
         }
     }
 
-    string NoClick => $"กด{itemShort}ไม่ได้ (มีหน้าต่างอื่นบัง)";
+    string NoClick => _refused ? "สลับไปหน้าเกมไม่ได้" : $"กด{itemShort}ไม่ได้ (มีหน้าต่างอื่นบัง)";
 
     bool Use(IntPtr game, Point at)
     {
+        _refused = !Input.Activate(game);
+        if (_refused) return false;
         var time = Clock();
         if (!Input.DoubleClick(game, at)) return false;
         _clickedAt = UsedAt = time;

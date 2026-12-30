@@ -111,7 +111,7 @@ public sealed class MainForm : Form
         ClientSize = new Size(S(460), S(800));
 
         // Owner-only gun swap: without the flag file nothing of it is created.
-        _watcher = new Watcher(config, OwnerFeatures.Enabled(AppSettings.DataRoot) ? new SendInputGunInput() : null);
+        _watcher = new Watcher(config, OwnerFeatures.Enabled(AppSettings.DataRoot) ? new SendInputGunInput() : null, new Win32GameWindow());
         var d = config.Diagnostics;
         _diag = new DiagnosticsHub(config,
             new Journal(AppSettings.JournalRoot, (long)(d.JournalMaxMegabytes * 1024 * 1024), _log.Scrub),
@@ -157,6 +157,7 @@ public sealed class MainForm : Form
             popup.Logged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
         foreach (var mode in _watcher.BuffModes)
             mode.Logged += (name, fields) => _diag.Journal.Write("auto_buff", [("mode", mode.AlertId), ("event", name), .. fields]);
+        _watcher.WindowLogged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
         _watcher.Polled += _diag.OnPolled;
         _watcher.Rearmed += _diag.OnRearmed;
         _watcher.UnreadableRecovered += _diag.OnUnreadableRecovered;

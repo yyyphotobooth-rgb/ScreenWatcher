@@ -26,8 +26,8 @@ public class GunSwapTests
         public bool IsForeground(IntPtr game) => Foreground;
         public bool UserBusy() => Busy;
         public Action? Clicked;
-        public bool DoubleClick(IntPtr game, Point client) { if (ClickWorks) { Clicks.Add(client); Clicked?.Invoke(); } return ClickWorks; }
-        public bool PressInventoryKey(IntPtr game) { KeyPresses++; return true; }
+        public bool DoubleClick(IntPtr game, Point client) { bool ok = ClickWorks && Foreground; if (ok) { Clicks.Add(client); Clicked?.Invoke(); } return ok; }
+        public bool PressInventoryKey(IntPtr game) { if (Foreground) KeyPresses++; return Foreground; }
         public bool Click(IntPtr game, Point client) => throw new InvalidOperationException("only the popup closer single-clicks");
         public bool Wheel(IntPtr game, Point client, int notches) => throw new InvalidOperationException("gun swap never scrolls");
     }
@@ -268,16 +268,11 @@ public class GunSwapTests
     }
 
     [Fact]
-    public void NoExtraPollsWhenOffOrNotInFront()
+    public void NoExtraPollsWhenOff()
     {
         var s = new Sim();
         s.Poll(20);
         Assert.NotNull(s.Swapper.ExtraPollDelay(s.Now));
-        s.Input.Foreground = false;
-        s.Poll();
-        Assert.Null(s.Swapper.ExtraPollDelay(s.Now));
-        s.Input.Foreground = true;
-        s.Poll();
         s.Swapper.On = false;
         Assert.Null(s.Swapper.ExtraPollDelay(s.Now));
         Assert.False(s.Swapper.ClickIfDue(Game));
@@ -376,18 +371,15 @@ public class GunSwapTests
         Assert.StartsWith("เปลี่ยนปืนอัตโนมัติมีปัญหา: ", s.Texts[3]);
     }
 
-    /// <summary>Alt-tabbed for long: no failure time adds up, nothing is said.</summary>
+    /// <summary>The game cannot be brought to the front: that is a failure, reported like the others.</summary>
     [Fact]
-    public void TimeNotInFrontIsNotFailing()
+    public void BlockedActivationIsFailing()
     {
-        var s = new Sim { OtherThere = false };
-        s.Poll(60);
-        Assert.Single(s.Said);
+        var s = new Sim();
         s.Input.Foreground = false;
-        s.Poll(1200);
-        s.Input.Foreground = true;
-        s.Poll(120);
-        Assert.Single(s.Said);
+        s.Poll(15 * 60);
+        Assert.Equal(["เปลี่ยนปืนอัตโนมัติมีปัญหา: สลับไปหน้าเกมไม่ได้", "เปลี่ยนปืนอัตโนมัติยังมีปัญหาเกิน 10 นาทีแล้ว: สลับไปหน้าเกมไม่ได้"], s.Texts);
+        Assert.Empty(s.Input.Clicks);
     }
 
     [Fact]
@@ -442,7 +434,7 @@ public class GunSwapTests
     }
 
     [Fact]
-    public void NothingIsSentWhileTheGameIsNotInFront()
+    public void NothingIsSentWhileTheGameCannotBeBroughtToTheFront()
     {
         var s = new Sim();
         s.Input.Foreground = false;
@@ -452,9 +444,8 @@ public class GunSwapTests
         Assert.Empty(s.Input.Clicks);
         Assert.Equal(0, s.Input.KeyPresses);
         Assert.True(s.Swapper.On);
-        Assert.Equal(GunSwapper.WaitForeground, s.Swapper.Status);
         s.Visible = s.Input.Foreground = true;
-        Near(0, s.SecondsToClick());   // long due
+        Assert.InRange(s.SecondsToClick(), 0, 31);   // long due: at the latest after the pause
     }
 
     [Fact]

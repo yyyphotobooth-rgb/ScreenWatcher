@@ -59,10 +59,12 @@ public sealed class OwnerActionQueue
         _waiting.RemoveAll(w => ReferenceEquals(w.Who, who));
     }
 
+    public bool InventoryKeyRecent(DateTime now) => (now - _keyAt).Duration() < InventoryKeyGap;
+
     /// <summary>Presses "i" unless some mode did so moments ago: a second press would shut the inventory again.</summary>
     public bool PressInventoryKey(IGunInput input, IntPtr game, DateTime now)
     {
-        if ((now - _keyAt).Duration() < InventoryKeyGap || !input.PressInventoryKey(game)) return false;
+        if (InventoryKeyRecent(now) || !input.PressInventoryKey(game)) return false;
         _keyAt = now;
         return true;
     }
@@ -79,6 +81,9 @@ public readonly record struct BuffPoll(DateTime Now, IntPtr Game, bool Present, 
 public abstract class BuffMode(AutoBuffConfig config, IGunInput input, OwnerActionQueue queue, string alertId, string doneMessage, string failedMessage, Func<DateTime>? clock)
 {
     protected const string WaitQueue = "รอคิว", WaitRelease = "รอปล่อยเมาส์/ปุ่ม";
+
+    /// <summary>"ตอนนี้" while <see cref="IGunInput.MustWait"/>.</summary>
+    protected string WaitText => Input.UserBusy() ? WaitRelease : GunSwapper.WaitIdle;
 
     protected readonly AutoBuffConfig Config = config;
     protected readonly IGunInput Input = input;
@@ -153,8 +158,7 @@ public abstract class BuffMode(AutoBuffConfig config, IGunInput input, OwnerActi
         else if (!p.Ready) Status = "รอหน้าจอเกม";
         else if (!p.Gone || (p.Now - UsedAt).TotalSeconds < Config.VerifySeconds) Status = "รอดูบัพ...";
         else if (p.Now < RetryAt) Status = $"ลองใหม่ {RetryAt:HH:mm}";
-        else if (!Input.IsForeground(p.Game)) Status = GunSwapper.WaitForeground;
-        else if (Input.UserBusy()) Status = WaitRelease;
+        else if (Input.MustWait(p.Game)) Status = WaitText;
         else return true;
         return false;
     }

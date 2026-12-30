@@ -87,10 +87,10 @@ public class PopupTests
         bool Send(string what, Point at = default) { Sent.Add((what, at)); OnSent?.Invoke(what); return true; }
         public bool IsForeground(IntPtr game) => Foreground;
         public bool UserBusy() => Busy;
-        public bool DoubleClick(IntPtr game, Point client) => Send("double", client);
-        public bool Click(IntPtr game, Point client) => Send("x", client);
-        public bool PressInventoryKey(IntPtr game) => Send("i");
-        public bool Wheel(IntPtr game, Point client, int notches) => Send(notches < 0 ? "down" : "up");
+        public bool DoubleClick(IntPtr game, Point client) => Foreground && Send("double", client);
+        public bool Click(IntPtr game, Point client) => Foreground && Send("x", client);
+        public bool PressInventoryKey(IntPtr game) => Foreground && Send("i");
+        public bool Wheel(IntPtr game, Point client, int notches) => Foreground && Send(notches < 0 ? "down" : "up");
         public string[] What => [.. Sent.Select(s => s.What)];
     }
 
@@ -202,7 +202,7 @@ public class PopupTests
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void NoClickNotInFrontOrWhileTheUserHoldsAButton(bool background, bool busy)
+    public void NoClickWhenTheGameCannotBeBroughtForwardOrTheUserHoldsAButton(bool background, bool busy)
     {
         var s = new Sim(Native());
         s.Input.Foreground = !background;

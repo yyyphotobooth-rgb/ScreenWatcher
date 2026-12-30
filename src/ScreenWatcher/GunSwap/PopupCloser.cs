@@ -48,8 +48,8 @@ public sealed class PopupCloser(PopupConfig config, IGunInput input, OwnerAction
             if (!_stuck) { _stuck = true; Log("popup_stays"); }
             return false;
         }
-        if (asker is null || !alive || popup.Kind != PopupKind.Other || !input.IsForeground(game)) return false;
-        if (input.UserBusy() || (now - _seenSince.Value).TotalSeconds < config.GraceSeconds) return true;
+        if (asker is null || !alive || popup.Kind != PopupKind.Other) return false;
+        if (input.MustWait(game) || (now - _seenSince.Value).TotalSeconds < config.GraceSeconds) return true;
         if (!queue.TryInterrupt(this, asker)) return false;   // a swap is being verified: next poll
         var at = _clock();
         if (!input.Click(game, popup.Close)) { queue.Release(this); return false; }

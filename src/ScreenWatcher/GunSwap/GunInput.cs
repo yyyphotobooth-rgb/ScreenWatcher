@@ -9,6 +9,19 @@ public interface IGunInput
 {
     bool IsForeground(IntPtr game);
 
+    /// <summary>No input may go out yet: the user holds a button, or (game not in front) has just typed or
+    /// moved the mouse, or the game is minimised. Not a failure.</summary>
+    bool MustWait(IntPtr game) => UserBusy();
+
+    /// <summary>Brings the game to the front if it is not (<see cref="ActivatingInput"/>). True: it is in
+    /// front now. The next input gives the focus back; without one, call <see cref="GiveBack"/>.</summary>
+    bool Activate(IntPtr game) => IsForeground(game);
+
+    void GiveBack() { }
+
+    /// <summary>One press of ALT, only to make Windows allow the activation.</summary>
+    void TapAlt() { }
+
     /// <summary>The user is holding a mouse button or Shift/Ctrl/Alt: input now would mix with theirs.</summary>
     bool UserBusy();
 
@@ -31,13 +44,14 @@ public interface IGunInput
 /// <summary>
 /// The app's ONLY input to the game, for the owner-only modes (CLAUDE.md, Rules): plain SendInput
 /// mouse and keyboard events, like a hand on the mouse. No hooks, no injection, no memory access, no
-/// messages posted to the game window, and never a focus change.
+/// messages posted to the game window. Switching to the game and back is in GameWindow.cs.
 /// </summary>
 public sealed class SendInputGunInput : IGunInput
 {
     const uint MOVE = 0x0001, LEFTDOWN = 0x0002, LEFTUP = 0x0004, WHEEL = 0x0800, VIRTUALDESK = 0x4000, ABSOLUTE = 0x8000;
     const uint KEYUP = 0x0002, SCANCODE = 0x0008;
     const ushort ScanI = 0x17;   // the physical "i" key, whatever the keyboard language
+    const ushort ScanAlt = 0x38;
 
     [StructLayout(LayoutKind.Sequential)]
     struct MouseInput { public int Dx, Dy; public uint Data, Flags, Time; public nint Extra; }
@@ -96,6 +110,12 @@ public sealed class SendInputGunInput : IGunInput
     }
 
     public bool PressInventoryKey(IntPtr game) => Press(game, ScanI);
+
+    public void TapAlt()
+    {
+        Send(Key(ScanAlt, SCANCODE));
+        Send(Key(ScanAlt, SCANCODE | KEYUP));
+    }
 
     bool Press(IntPtr game, ushort scan)
     {

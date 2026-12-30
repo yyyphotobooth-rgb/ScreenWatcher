@@ -10,7 +10,8 @@ namespace ScreenWatcher.GunSwap;
 /// yellow for YellowSeconds). The timer runs from the double-click that made the swap (seeing the new gun
 /// only confirms it), or from the first frame with the new gun after a swap by hand. Runs on the
 /// watcher's polling thread: one call per poll, plus extra polls while <see cref="ExtraPollDelay"/> asks
-/// for them (shortly before a swap is due and while one is verified). Acts only while the game is the foreground window.
+/// for them (shortly before a swap is due and while one is verified). With another window in front, each input
+/// switches to the game and back (<see cref="IGunInput.Activate"/>).
 /// It never switches itself off: after MaxFailures failed swaps in a row it reports the problem once, sends
 /// nothing for PauseSeconds and tries again, for as long as it takes (one more message after LongFailMinutes,
 /// one when it works again). With the game window gone it waits until <see cref="GameReady"/>.
@@ -18,7 +19,7 @@ namespace ScreenWatcher.GunSwap;
 /// </summary>
 public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateTime>? clock = null, OwnerActionQueue? queue = null)
 {
-    public const string WaitForeground = "รอหน้าเกม", WaitGame = "รอเข้าเกม";
+    public const string WaitForeground = "รอหน้าเกม", WaitGame = "รอเข้าเกม", WaitIdle = "รอคุณว่าง";
 
     readonly InventoryReader _reader = new(config);
     readonly OwnerActionQueue _queue = queue ?? new();
@@ -30,10 +31,11 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     DateTime _since;             // when the click that equipped it was sent (by hand: when it was first seen)
     DateTime _nextTry;
     DateTime? _clickedAt;        // a swap is waiting to be verified
+    bool _refused;               // the last click failed because the game could not be brought forward
     DateTime? _unconfirmed;      // click of the last swap judged failed: it may still show up late
     Point? _target;              // the other gun, located on the last poll: clicked at once when due
     DateTime _targetAt;
-    DateTime? _lastPoll;         // null: no usable frame or game not in front, so no extra polls
+    DateTime? _lastPoll;         // null: no usable frame, so no extra polls
     DateTime _lastMiss;          // last whole-frame search that found no inventory
     DateTime? _hiddenSince;
     DateTime? _blockedSince;     // something needed has been missing since then
@@ -131,14 +133,16 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         if (!_on || _restart || _gameGone || _clickedAt is not null || _gun == Gun.Unknown || _target is not { } target) return false;
         var now = _clock();
         if (now < Due || (now - _targetAt).TotalSeconds > config.TargetMaxAgeSeconds) return false;
-        return input.IsForeground(game) && !input.UserBusy() && Click(game, target);
+        return !input.MustWait(game) && Click(game, target);
     }
 
     bool Click(IntPtr game, Point target)
     {
+        if (!_queue.TryStart(this, _clock())) return false;
+        _refused = !input.Activate(game);
+        if (_refused) { _queue.Release(this); return false; }
         // Stamped before the ~0.3 s click sequence: always the same distance to the click itself.
         var at = _clock();
-        if (!_queue.TryStart(this, at)) return false;
         _target = null;
         if (!input.DoubleClick(game, target)) { _queue.Release(this); return false; }
         _blockedSince = _unconfirmed = null;
@@ -211,13 +215,6 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             return;
         }
 
-        if (!input.IsForeground(game))
-        {
-            Interrupt();
-            _status = WaitForeground;
-            return;
-        }
-
         if (now < _pauseUntil)
         {
             _status = $"ลองใหม่ใน {(int)Math.Ceiling((_pauseUntil - now).TotalSeconds)} วิ";
@@ -234,7 +231,10 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             if ((now - _hiddenSince.Value).TotalSeconds < config.HiddenSeconds) return;
             if (!_keyPressed)
             {
-                if (input.UserBusy() || !_queue.PressInventoryKey(input, game, now)) return;
+                if (_queue.InventoryKeyRecent(now)) return;
+                if (input.MustWait(game)) { _status = input.UserBusy() ? _status : WaitIdle; return; }
+                if (!input.Activate(game)) { NotInFront(now); return; }
+                if (!_queue.PressInventoryKey(input, game, now)) return;
                 _keyPressed = true;
                 _blockedSince = now;
                 Log("open_inventory");
@@ -262,7 +262,18 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
 
         if (view.Equipped == Gun.Unknown) Blocked("อ่านปืนที่ใส่อยู่ไม่ได้", now);
         else if (view.OtherAt is not { } target) Blocked("หาปืนอีกกระบอกไม่เจอ", now);
-        else if (!input.UserBusy() && !Click(game, target)) Blocked("กดในเกมไม่ได้ (มีหน้าต่างอื่นบัง)", now);
+        else if (input.MustWait(game)) { _status = input.UserBusy() ? _status : WaitIdle; _blockedSince = null; }
+        else if (!Click(game, target))
+        {
+            if (_refused) NotInFront(now);
+            else Blocked("กดในเกมไม่ได้ (มีหน้าต่างอื่นบัง)", now);
+        }
+    }
+
+    void NotInFront(DateTime now)
+    {
+        _status = WaitForeground;
+        Blocked("สลับไปหน้าเกมไม่ได้", now);
     }
 
     /// <summary>Something needed is missing: one failed swap per NotFoundSeconds without a break.</summary>
@@ -298,7 +309,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         }
     }
 
-    /// <summary>No frame, paused or game not in front: waits for things to appear start again.</summary>
+    /// <summary>No frame or paused: waits for things to appear start again.</summary>
     public void Interrupt()
     {
         _blockedSince = _hiddenSince = _lastPoll = null;

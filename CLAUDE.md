@@ -14,7 +14,8 @@ Discord bot (Discord.Net, runs inside the app).
   allowed): the three owner-only, opt-in modes in `src/ScreenWatcher/GunSwap`** (gun swap, auto ใบฟ้า, auto
   บัพมอน 300 ตัว) may send mouse/keyboard
   events with SendInput. Nothing else may, and the rest of the rule holds there too (no injection,
-  memory reading, hooks or focus stealing). They exist only with the owner flag file, are off at every
+  memory reading or hooks). They may switch the foreground window to the game just for an action and
+  give it back (owner's decision, 2026-12-31; `GunSwap/GameWindow.cs`), never always-on-top. They exist only with the owner flag file, are off at every
   start, share one action queue, and their input code stays in `GunInput.cs`. Never extend it without the owner's explicit word.
 - Keep CPU and RAM minimal (1 poll/second, reuse buffers, no per-tick allocations of frames).
 - Test only what a task touches. No full build matrix, no publish.
@@ -72,7 +73,7 @@ Discord bot (Discord.Net, runs inside the app).
   (`ClickIfDue`, before capturing); verify within 2 s (never shifts the timer), retry 1 s after a failure.
   Extra polls (`ExtraPollDelay`, `Watcher.GunTick`: 4/s within 3 s of the due time and while verifying)
   run the gun swap only, never the other detectors; inventory closed -> "i" once; only while the game is
-  in front and the user holds no mouse button / Shift / Ctrl / Alt; never switches itself off (1.6.1): 2 failed swaps in
+  `MustWait` is false (below); never switches itself off (1.6.1): 2 failed swaps in
   a row -> "มีปัญหา" message once, 30 s without input, try again (one "i" per try) for ever; one more message after
   10 min of failing, "กลับมาทำงานแล้ว" on the first success. Dead = waits, no failure. Game window gone -> stays on but
   sends nothing until item bar seen + ship alive for 10 s (`GameReady`). The game refuses a swap for ~20 s after the last one
@@ -86,6 +87,12 @@ Discord bot (Discord.Net, runs inside the app).
   the item bar seen and the ship alive for 10 s; buff must be back within 5 s; failure = message now and every 30 min,
   next try after 30 min. `OwnerActionQueue`: a mode holds it from its
   first input until the result is checked; the gun swap ignores frames meanwhile. Journal: `auto_buff`.
+  Switching (`ActivatingInput` wraps the input, `IGameWindow` faked in tests): with another window in front,
+  each input waits until the user holds no mouse button / Shift / Ctrl / Alt and has not typed or moved the
+  mouse for 2 s (own SendInput not counted), then: SetForegroundWindow(game) (refused: one ALT tap, retry),
+  act, game back to its z-order place, previous window back to the front. A minimised game is never restored.
+  With the game already in front only the held-button rule applies. Never HWND_TOPMOST. Refused activation =
+  nothing sent, journal `gun_swap` activate_refused, "สลับไปหน้าเกมไม่ได้" after the usual failure count.
   `OwnerModes`: runs the modes on each normal poll, popup first. Popup closer (detectors.json `popup`,
   `PopupCloser`): any centred navy band with ✓/✕ glyphs, only while a mode has an action waiting, in view >= 2 s -> ONE
   click on ✕, modes wait until it is gone (after 5 s they go on). Never when the HP gauge is not positively filled, never on

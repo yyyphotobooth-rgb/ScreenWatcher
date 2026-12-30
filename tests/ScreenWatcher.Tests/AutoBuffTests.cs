@@ -79,13 +79,13 @@ public class AutoBuffTests
         bool Send(string what) { Sent.Add(what); OnSent?.Invoke(what); return true; }
         public bool IsForeground(IntPtr game) => Foreground;
         public bool UserBusy() => Busy;
-        public bool DoubleClick(IntPtr game, Point client) => Send(client == CardAt ? "card" : client == BlueAt ? "blue" : "gun");
+        public bool DoubleClick(IntPtr game, Point client) => Foreground && Send(client == CardAt ? "card" : client == BlueAt ? "blue" : "gun");
         public bool Click(IntPtr game, Point client) => Send("x");
-        public bool PressInventoryKey(IntPtr game) => Send("i");
+        public bool PressInventoryKey(IntPtr game) => Foreground && Send("i");
         public bool Wheel(IntPtr game, Point client, int notches)
         {
             Assert.Equal(Grid, client);
-            return WheelWorks && Send(notches < 0 ? "down" : "up");
+            return Foreground && WheelWorks && Send(notches < 0 ? "down" : "up");
         }
     }
 
@@ -229,16 +229,12 @@ public class AutoBuffTests
     }
 
     [Fact]
-    public void NothingWhileNotReadyNotInFrontOrTheUserIsBusy()
+    public void NothingWhileNotReadyOrTheUserIsBusy()
     {
         var s = new Sim { BluePresent = false, ExpPresent = false, Ready = false };
         s.Blue.On = s.Exp.On = true;
         s.Poll(30);
         s.Ready = true;
-        s.Input.Foreground = false;
-        s.Poll(30);
-        Assert.Equal(GunSwapper.WaitForeground, s.Blue.Status);
-        s.Input.Foreground = true;
         s.Input.Busy = true;
         s.Poll(30);
         Assert.Empty(s.Input.Sent);

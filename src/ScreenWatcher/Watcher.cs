@@ -46,6 +46,7 @@ public sealed class Watcher : IDisposable
     readonly ItemDetector _items;
     readonly BuffDetector _expBuff, _blueBuff;
     readonly OwnerModes? _owner;   // null without the owner flag
+    readonly ActivatingInput? _activating;   // null without the owner flag
     readonly List<WatchEvent> _hudEvents = [];
     readonly IArmedState[] _armables;
     readonly Dictionary<string, bool> _armed = new(StringComparer.Ordinal), _armedBefore = new(StringComparer.Ordinal);
@@ -75,7 +76,7 @@ public sealed class Watcher : IDisposable
 
     /// <param name="gunInput">Owner feature only (<see cref="OwnerFeatures"/>): creates the gun swap.
     /// Null for everyone else: the watcher is then strictly read-only toward the game.</param>
-    public Watcher(WatcherConfig config, IGunInput? gunInput = null)
+    public Watcher(WatcherConfig config, IGunInput? gunInput = null, IGameWindow? gameWindow = null)
     {
         _config = config;
         _finder = new GameWindowFinder(config.Window);
@@ -85,6 +86,7 @@ public sealed class Watcher : IDisposable
         _frameDetectors = [_death];
         var glyphs = GlyphSet.ParseAll(AppFiles.ReadText(GlyphSet.FileName));
         var icons = IconSet.Parse(AppFiles.ReadText(IconSet.FileName));
+        if (gunInput is not null && gameWindow is not null) gunInput = _activating = new ActivatingInput(gunInput, gameWindow);
         if (gunInput is not null) _owner = new OwnerModes(config, gunInput);
         var items = _items = new ItemDetector(config, icons, Readings, Options);
         _level = new LevelDetector(config);
@@ -116,6 +118,13 @@ public sealed class Watcher : IDisposable
 
     /// <summary>Owner-only ใบฟ้า / บัพมอน modes; empty without the owner flag.</summary>
     public IReadOnlyList<BuffMode> BuffModes => _owner?.BuffModes ?? [];
+
+    /// <summary>Owner-only: the journal lines of switching to the game and back.</summary>
+    public event Action<string, (string Key, object? Value)[]>? WindowLogged
+    {
+        add { if (_activating is not null) _activating.Logged += value; }
+        remove { if (_activating is not null) _activating.Logged -= value; }
+    }
 
     /// <summary>"ทดสอบ EXP": fed once per poll (idle: one flag check).</summary>
     public ExpTestRunner ExpTest { get; }
