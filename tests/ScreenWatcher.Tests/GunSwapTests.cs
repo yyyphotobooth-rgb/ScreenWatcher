@@ -25,7 +25,8 @@ public class GunSwapTests
         public readonly List<Point> Clicks = [];
         public bool IsForeground(IntPtr game) => Foreground;
         public bool UserBusy() => Busy;
-        public bool DoubleClick(IntPtr game, Point client) { if (ClickWorks) Clicks.Add(client); return ClickWorks; }
+        public Action? Clicked;
+        public bool DoubleClick(IntPtr game, Point client) { if (ClickWorks) { Clicks.Add(client); Clicked?.Invoke(); } return ClickWorks; }
         public bool PressInventoryKey(IntPtr game) { KeyPresses++; return true; }
     }
 
@@ -85,6 +86,29 @@ public class GunSwapTests
         Assert.Equal(new Point(home.OtherAt!.Value.X + dx, home.OtherAt.Value.Y + dy), v.OtherAt);
     }
 
+    [Fact]
+    public void SearchesTheWholeFrameOnlyAfterAMove()
+    {
+        using var b = Shot(HoldYellow);
+        Frame home = ToFrame(b), moved = Dragged(HoldYellow, 700, 200);
+        var reader = new InventoryReader(C);
+        for (int i = 0; i < 10; i++) reader.Read(home, HudScale.One);
+        Assert.Equal(1, reader.Searches);
+        Assert.False(reader.Read(moved, HudScale.One, search: false).Visible);
+        Assert.Equal(1, reader.Searches);
+        for (int i = 0; i < 10; i++) Assert.Equal(Gun.Yellow, reader.Read(moved, HudScale.One).Equipped);
+        Assert.Equal(2, reader.Searches);
+    }
+
+    [Fact]
+    public void ClosedInventoryIsSearchedOncePerSecond()
+    {
+        var closed = Edited(HoldYellow, g => g.FillRectangle(Brushes.DarkSlateGray, 387, 284, 386, 510));
+        var swapper = new GunSwapper(C, new FakeInput(), () => T0) { On = true };
+        for (int i = 0; i < 12; i++) swapper.Process(closed, HudScale.One, T0.AddSeconds(i * 0.25), Game);
+        Assert.Equal(3, swapper.Searches);
+    }
+
     /// <summary>SYNTHETIC: the sample stretched bilinearly (no real stretched-HUD inventory frame exists yet).</summary>
     [Theory]
     [InlineData(HoldYellow, Gun.Yellow)]
@@ -138,57 +162,157 @@ public class GunSwapTests
 
     // ---------------------------------------------------------------- the loop
 
-    /// <summary>Drives the logic one poll per second against a pretend game.</summary>
+    /// <summary>Drives the logic against a pretend game the way Watcher does: a poll every second plus the
+    /// extra polls the swapper asks for. Everything runs on a fake clock.</summary>
     sealed class Sim
     {
         public readonly FakeInput Input = new();
         public readonly GunSwapper Swapper;
         public readonly List<string> Journal = [];
+        public readonly List<DateTime> ClickTimes = [], Polls = [];
         public DateTime Now = T0;
         public Gun Equipped = Gun.Blue;
         public bool Visible = true, OtherThere = true, GameObeys = true;
+        public Point Other = new(466, 549);
+        /// <summary>Seconds from the click until a frame shows the other gun; from a poll's start to its frame's result.</summary>
+        public double SwapLag = 0.4, PollCost = 0.02;
         public WatchEvent? Stopped;
-        int _seenClicks;
+        DateTime _nextMain = T0;
+        DateTime? _swapAt;
 
         public Sim()
         {
-            Swapper = new GunSwapper(C, Input) { On = true };
+            Swapper = new GunSwapper(C, Input, () => Now) { On = true };
             Swapper.Logged += (n, f) => Journal.Add(n + " " + string.Join(" ", f.Select(x => $"{x.Key}={x.Value}")));
+            Input.Clicked = () =>
+            {
+                ClickTimes.Add(Now);
+                if (GameObeys) _swapAt = Now.AddSeconds(SwapLag);
+                Now = Now.AddSeconds(0.34);   // the click sequence blocks the polling thread this long
+            };
         }
 
+        void OnePoll()
+        {
+            if (Swapper.ClickIfDue(Game)) return;
+            if (_swapAt is { } at && Now >= at) { _swapAt = null; Equipped = Equipped == Gun.Blue ? Gun.Yellow : Gun.Blue; }
+            Polls.Add(Now);
+            var view = Visible ? new InventoryView(true, Equipped, OtherThere ? Other : null, new Rectangle(389, 284, 382, 508)) : default;
+            var started = Now;
+            Now = Now.AddSeconds(PollCost);
+            Stopped = Swapper.Update(view, started, Game, Client) ?? Stopped;
+        }
+
+        /// <summary>One normal poll and the extra ones until the next is due.</summary>
         public void Poll()
         {
-            if (Input.Clicks.Count > _seenClicks)
-            {
-                _seenClicks = Input.Clicks.Count;
-                if (GameObeys) Equipped = Equipped == Gun.Blue ? Gun.Yellow : Gun.Blue;
-            }
-            var view = Visible ? new InventoryView(true, Equipped, OtherThere ? new Point(466, 549) : null, new Rectangle(389, 284, 382, 508)) : default;
-            Stopped = Swapper.Update(view, Now, Game, Client) ?? Stopped;
-            Now = Now.AddSeconds(1);
+            if (Now < _nextMain) Now = _nextMain;
+            _nextMain = _nextMain.AddSeconds(1);
+            OnePoll();
+            while (Swapper.ExtraPollDelay(Now) is { } delay && Now + delay < _nextMain) { Now += delay; OnePoll(); }
         }
 
         public void Poll(int n) { for (int i = 0; i < n; i++) Poll(); }
 
-        /// <summary>Seconds from now until the next click (-1: none within the limit).</summary>
-        public int SecondsToClick(int limit = 120)
+        /// <summary>Seconds from the next normal poll to the next click (-1: none within the limit).</summary>
+        public double SecondsToClick(int limit = 120)
         {
-            int before = Input.Clicks.Count;
-            for (int i = 0; i < limit; i++) { Poll(); if (Input.Clicks.Count > before) return i; }
+            int before = ClickTimes.Count;
+            var from = _nextMain;
+            for (int i = 0; i < limit; i++) { Poll(); if (ClickTimes.Count > before) return (ClickTimes[before] - from).TotalSeconds; }
             return -1;
         }
+
+        public double[] Intervals => [.. ClickTimes.Zip(ClickTimes.Skip(1), (a, b) => (b - a).TotalSeconds)];
+        public int PollsBetween(DateTime from, double a, double b) => Polls.Count(p => p >= from.AddSeconds(a) && p < from.AddSeconds(b));
+    }
+
+    static void Near(double expected, double actual) => Assert.InRange(actual, expected - 0.3, expected + 0.3);
+
+    /// <summary>Click to click, whatever the time the game needs to show the new gun.</summary>
+    [Theory]
+    [InlineData(0.1, 0.02)]
+    [InlineData(0.4, 0.02)]
+    [InlineData(1.0, 0.15)]
+    [InlineData(1.9, 0.1)]
+    public void ClicksLandAt21And35AfterThePreviousClick(double swapLag, double pollCost)
+    {
+        var s = new Sim { SwapLag = swapLag, PollCost = pollCost };
+        s.Poll(300);
+        Near(21, (s.ClickTimes[0] - T0).TotalSeconds);
+        Assert.True(s.Intervals.Length >= 8);
+        for (int i = 0; i < s.Intervals.Length; i++) Near(i % 2 == 0 ? 35 : 21, s.Intervals[i]);
+        Near((s.Intervals.Length + 1) / 2 * 35 + s.Intervals.Length / 2 * 21, s.Intervals.Sum());   // no drift
+        Assert.Null(s.Stopped);
+        Assert.StartsWith("swap by=auto from=blue to=yellow set_s=21 actual_s=21", s.Journal[0]);
+        Assert.StartsWith("swap by=auto from=yellow to=blue set_s=35 actual_s=35", s.Journal[1]);
+        Assert.All(s.Journal, j => Assert.Contains("verify=ok verify_s=", j));
     }
 
     [Fact]
-    public void BlueAfter21YellowAfter35()
+    public void PollsFasterOnlyAroundTheSwap()
     {
         var s = new Sim();
-        Assert.Equal(21, s.SecondsToClick());      // blue first seen on poll 0
-        Assert.Equal(1 + 34, s.SecondsToClick());  // yellow seen 1 s after the click, then 35 s
-        Assert.Equal(1 + 20, s.SecondsToClick());  // blue again: 21 s
-        Assert.Contains("swap by=auto from=blue to=yellow", s.Journal[0]);
-        Assert.Contains("swap by=auto from=yellow to=blue", s.Journal[1]);
-        Assert.Null(s.Stopped);
+        s.Poll(120);
+        var click = s.ClickTimes[0];                              // the next one is due 35 s later
+        Assert.InRange(s.PollsBetween(T0, 1, 17), 15, 17);        // 1/s
+        Assert.InRange(s.PollsBetween(click, -2, 0), 7, 10);      // 4/s before it is due
+        Assert.InRange(s.PollsBetween(click, 0, 1.2), 1, 5);      // while verifying
+        Assert.InRange(s.PollsBetween(click, 2, 31), 28, 30);     // 1/s again
+        Assert.InRange(s.PollsBetween(click, 33, 35), 7, 10);
+    }
+
+    [Fact]
+    public void NoExtraPollsWhenOffOrNotInFront()
+    {
+        var s = new Sim();
+        s.Poll(20);
+        Assert.NotNull(s.Swapper.ExtraPollDelay(s.Now));
+        s.Input.Foreground = false;
+        s.Poll();
+        Assert.Null(s.Swapper.ExtraPollDelay(s.Now));
+        s.Input.Foreground = true;
+        s.Poll();
+        s.Swapper.On = false;
+        Assert.Null(s.Swapper.ExtraPollDelay(s.Now));
+        Assert.False(s.Swapper.ClickIfDue(Game));
+    }
+
+    [Fact]
+    public void RefusedSwapIsRetriedAfterOneSecond()
+    {
+        var s = new Sim { GameObeys = false };
+        Assert.NotEqual(-1, s.SecondsToClick());
+        s.GameObeys = true;
+        s.Poll(60);
+        Near(C.VerifySeconds + 1, s.Intervals[0]);                // judged after verifySeconds, then 1 s
+        Assert.StartsWith("failed ", s.Journal[0]);
+        Assert.Contains("set_s=21 actual_s=21", s.Journal[0]);
+        Assert.Contains("verify=unchanged in_a_row=1", s.Journal[0]);
+        Near(35, s.Intervals[1]);                                 // from the click that worked
+        Assert.True(s.Swapper.On);
+    }
+
+    /// <summary>The slot changes only after the click was judged failed: still that click's swap.</summary>
+    [Fact]
+    public void LateSwapCountsFromItsClick()
+    {
+        var s = new Sim { SwapLag = 2.5 };
+        s.Poll(70);
+        Near(35, s.Intervals[0]);
+        Assert.Contains(s.Journal, j => j.StartsWith("swap by=auto from=blue to=yellow"));
+        Assert.DoesNotContain(s.Journal, j => j.Contains("by=hand"));
+        Assert.True(s.Swapper.On);
+    }
+
+    [Fact]
+    public void ClickUsesTheGunsLatestPlace()
+    {
+        var s = new Sim();
+        s.Poll(20);
+        s.Other = new Point(900, 300);
+        s.SecondsToClick();
+        Assert.Equal(new Point(900, 300), Assert.Single(s.Input.Clicks));
     }
 
     [Fact]
@@ -197,13 +321,14 @@ public class GunSwapTests
         var s = new Sim();
         s.Poll(15);
         s.Equipped = Gun.Yellow;
-        Assert.Equal(35, s.SecondsToClick());
-        Assert.Contains("swap by=hand from=blue to=yellow", s.Journal[0]);
+        Near(35, s.SecondsToClick());
+        Assert.Contains("swap by=hand from=blue to=yellow set_s=21 actual_s=15", s.Journal[0]);
+        Assert.Single(s.Input.Clicks);
 
         s = new Sim { Equipped = Gun.Yellow };
         s.Poll(30);
         s.Equipped = Gun.Blue;
-        Assert.Equal(21, s.SecondsToClick());
+        Near(21, s.SecondsToClick());
     }
 
     [Fact]
@@ -229,7 +354,6 @@ public class GunSwapTests
         {
             s.GameObeys = false;
             Assert.NotEqual(-1, s.SecondsToClick());
-            s.Poll(3);
             s.GameObeys = true;
             Assert.NotEqual(-1, s.SecondsToClick());
             s.Poll(2);
@@ -258,7 +382,7 @@ public class GunSwapTests
         s.OtherThere = false;   // tooltip over the grid for a few seconds
         s.Poll(6);
         s.OtherThere = true;
-        Assert.Equal(0, s.SecondsToClick());
+        Near(0, s.SecondsToClick());
         Assert.DoesNotContain(s.Journal, j => j.StartsWith("failed"));
     }
 
@@ -269,7 +393,7 @@ public class GunSwapTests
         s.Poll(6);
         Assert.Equal(1, s.Input.KeyPresses);
         s.Visible = true;          // it opened: left open, normal loop
-        Assert.Equal(21, s.SecondsToClick());
+        Near(21, s.SecondsToClick());
         Assert.Equal(1, s.Input.KeyPresses);
     }
 
@@ -296,7 +420,7 @@ public class GunSwapTests
         Assert.True(s.Swapper.On);
         Assert.Equal(GunSwapper.WaitForeground, s.Swapper.Status);
         s.Visible = s.Input.Foreground = true;
-        Assert.Equal(0, s.SecondsToClick());   // long due
+        Near(0, s.SecondsToClick());   // long due
     }
 
     [Fact]
@@ -308,7 +432,7 @@ public class GunSwapTests
         Assert.Empty(s.Input.Clicks);
         Assert.True(s.Swapper.On);
         s.Input.Busy = false;
-        Assert.Equal(0, s.SecondsToClick());
+        Near(0, s.SecondsToClick());
     }
 
     [Fact]
@@ -327,12 +451,13 @@ public class GunSwapTests
         using var bb = Shot(HoldBlue);
         Frame yellow = ToFrame(yb), blue = ToFrame(bb);
         var input = new FakeInput();
-        var swapper = new GunSwapper(C, input) { On = true };
+        var now = T0;
+        var swapper = new GunSwapper(C, input, () => now) { On = true };
         var log = new List<string>();
         swapper.Logged += (n, _) => log.Add(n);
-        for (int t = 0; t <= 35; t++) Assert.Null(swapper.Process(yellow, HudScale.One, T0.AddSeconds(t), Game));
+        for (int t = 0; t <= 35; t++) Assert.Null(swapper.Process(yellow, HudScale.One, now = T0.AddSeconds(t), Game));
         Assert.InRange(Assert.Single(input.Clicks).X, 464, 467);   // the blue gun in grid slot 2
-        for (int t = 36; t <= 57; t++) Assert.Null(swapper.Process(blue, HudScale.One, T0.AddSeconds(t), Game));
+        for (int t = 36; t <= 57; t++) Assert.Null(swapper.Process(blue, HudScale.One, now = T0.AddSeconds(t), Game));
         Assert.Equal(2, input.Clicks.Count);
         Assert.Equal(["swap"], log);
     }

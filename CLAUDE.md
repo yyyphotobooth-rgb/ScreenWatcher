@@ -64,8 +64,11 @@ Discord bot (Discord.Net, runs inside the app).
   `Watcher.GunSwap` is null and there is no row. Never tell friends about it, never saved as on.
   `InventoryReader` finds the INVENTORY window anywhere (title text, else SPI + WP labels) and matches
   both 26x26 gun icons (equipped slot + grid; lock badge corner not compared; same gun 0.0, other gun
-  18.4). `GunSwapper`: blue 21 s, yellow 35 s since the equipped gun last changed (by hand too), then
-  double-click the other gun, verify within 2 s; inventory closed -> "i" once; only while the game is
+  18.4). `GunSwapper`: blue 21 s, yellow 35 s from the previous double-click (by hand: from the first
+  frame with the new gun), then double-click the other gun at its place from the last poll
+  (`ClickIfDue`, before capturing); verify within 2 s (never shifts the timer), retry 1 s after a failure.
+  Extra polls (`ExtraPollDelay`, `Watcher.GunTick`: 4/s within 3 s of the due time and while verifying)
+  run the gun swap only, never the other detectors; inventory closed -> "i" once; only while the game is
   in front and the user holds no mouse button / Shift / Ctrl / Alt; 2 failed swaps in a row -> off +
   Discord message; game window gone -> off. The game refuses a swap for ~20 s after the last one
   ("เวลาใช้ซ้ำ"), so no timer below ~21 s. Journal: `gun_swap`. Tests always fake `IGunInput`.

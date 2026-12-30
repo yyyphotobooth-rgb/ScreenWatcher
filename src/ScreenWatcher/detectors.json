@@ -785,15 +785,20 @@
   "gunSwap": {
     // OWNER-ONLY "เปลี่ยนปืนอัตโนมัติ" (GunSwap/; needs owner-features.flag in the data folder; always off
     // at start). The only part of the app that sends input to the game (SendInput mouse/keyboard).
-    // Times in seconds. A gun is swapped out after blueSeconds / yellowSeconds; the game refuses a
+    // Times in seconds. A gun is swapped out blueSeconds / yellowSeconds after the
+    // double-click that equipped it (by hand: after it was first seen); the game refuses a
     // swap for ~20 s after the previous one ("เวลาใช้ซ้ำ"), so neither may go below ~21.
     "blueSeconds": 21,
     "yellowSeconds": 35,
     "verifySeconds": 2,             // the equipped slot must change within this after the double-click
-    "retrySeconds": 5,              // wait before the next try after a failed swap
+    "retrySeconds": 1,              // wait before the next try after a failed swap
     "notFoundSeconds": 10,          // gun / inventory not readable this long (tooltip over it...) = one failed swap
     "maxFailures": 2,               // failed swaps in a row that switch the mode off
-    "hiddenPolls": 2,               // inventory not seen on this many polls before "i" is pressed (once)
+    "hiddenSeconds": 0.9,           // inventory not seen this long before "i" is pressed (once)
+    "fastPollMs": 250,              // extra polls of this mode only, within fastWindowSeconds of the due time
+    "fastWindowSeconds": 3,         //   and while a swap is verified; otherwise the normal 1 poll/s
+    "targetMaxAgeSeconds": 2,       // the other gun located at most this long ago is clicked at the due time without a new frame
+    "searchSeconds": 0.9,           // after a whole-frame search without a result, wait this long before the next
     "stoppedMessage": "เปลี่ยนปืนอัตโนมัติหยุดทำงาน: ",
     // Positions are the 1.0 layout relative to a reference point 4 px left of and above the "title"
     // text (client 393,290 on the measured frame); the window is

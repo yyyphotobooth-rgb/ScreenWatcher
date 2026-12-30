@@ -28,16 +28,21 @@ public sealed class InventoryReader
     Icon _blue = null!, _yellow = null!;
     Point? _last;   // where the window was on the last frame that showed it
 
+    /// <summary>Whole-frame searches done so far (~15 ms after a drag, ~140 ms when the window is closed;
+    /// a read at the remembered place takes ~0.05 ms).</summary>
+    public int Searches { get; private set; }
+
     public InventoryReader(GunSwapConfig config)
     {
         _c = config;
         Prepare(HudScale.One);
     }
 
-    public InventoryView Read(Frame frame, HudScale scale)
+    /// <param name="search">False: look only where the window last was, never over the whole frame.</param>
+    public InventoryView Read(Frame frame, HudScale scale, bool search = true)
     {
         Prepare(scale);
-        if (Locate(frame) is not { } origin) return new(false, Gun.Unknown, null, Rectangle.Empty);
+        if (Locate(frame, search) is not { } origin) return new(false, Gun.Unknown, null, Rectangle.Empty);
         _last = origin;
 
         var gun = GunAt(frame, SlotAt(origin, _c.EquippedAt, 0, 0));
@@ -69,10 +74,12 @@ public sealed class InventoryReader
 
     // ---------------------------------------------------------------- the window
 
-    Point? Locate(Frame f)
+    Point? Locate(Frame f, bool search)
     {
         // Cheap path: still where it was (any one sign is enough: a tooltip may cover the others).
         if (_last is { } p && (TextNear(f, _title, p, _c.TitleAt) || TextNear(f, _spi, p, _c.SpiAt) || TextNear(f, _wp, p, _c.WpAt))) return p;
+        if (!search) return null;
+        Searches++;
         if (Search(f, _title) is { } t) return new Point(t.X - Sx(_c.TitleAt[0]), t.Y - Sy(_c.TitleAt[1]));
         // The short labels alone are weak evidence elsewhere on the screen: both must be there.
         Point Origin(Point spi) => new(spi.X - Sx(_c.SpiAt[0]), spi.Y - Sy(_c.SpiAt[1]));

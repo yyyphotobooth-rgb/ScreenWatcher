@@ -288,7 +288,7 @@ public sealed record WarPillarConfig(
 /// <summary>Owner-only gun swap (GunSwap/). See the comments in detectors.json "gunSwap".</summary>
 public sealed record GunSwapConfig(
     double BlueSeconds, double YellowSeconds, double VerifySeconds, double RetrySeconds, double NotFoundSeconds,
-    int MaxFailures, int HiddenPolls, string StoppedMessage,
+    int MaxFailures, double HiddenSeconds, int FastPollMs, double FastWindowSeconds, double TargetMaxAgeSeconds, double SearchSeconds, string StoppedMessage,
     int[] EquippedAt, int[] GridAt, int GridPitch, int GridColumns, int GridRows, int[] ClickAt, int[] WindowRect,
     double MaxDistance, int[] LockFrom, int TextMinBright, double TextMinShare, double TextMinContrast,
     string[] Title, int[] TitleAt, string[] Spi, int[] SpiAt, string[] Wp, int[] WpAt, string[] Blue, string[] Yellow);

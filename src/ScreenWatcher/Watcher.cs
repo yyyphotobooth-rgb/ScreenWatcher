@@ -55,6 +55,8 @@ public sealed class Watcher : IDisposable
     // buffer and the capture session are never used by two threads at once.
     readonly object _gate = new();
     System.Threading.Timer? _timer;
+    System.Threading.Timer? _gunTimer;   // one-shot extra polls of the gun swap; null without the owner flag
+    IntPtr _hwnd;
     volatile bool _paused;
     volatile DataCollector? _collector;
     bool _haveFrame, _frameIsCurrent;
@@ -180,17 +182,51 @@ public sealed class Watcher : IDisposable
 
     public DataCollector? CurrentCollector => _collector;
 
-    public void Start() => _timer ??= new System.Threading.Timer(_ => Tick(), null, 0, _config.PollIntervalMs);
+    public void Start()
+    {
+        if (GunSwap is not null) _gunTimer ??= new System.Threading.Timer(_ => GunTick(), null, Timeout.Infinite, Timeout.Infinite);
+        _timer ??= new System.Threading.Timer(_ => Tick(), null, 0, _config.PollIntervalMs);
+    }
+
+    /// <summary>Extra poll for the gun swap only, between the normal ones: no other detector sees it, so
+    /// their 1/s counting is unchanged. When nothing could be read, the next normal poll takes over.</summary>
+    void GunTick()
+    {
+        if (_paused || GunSwap is not { On: true } swap || !Monitor.TryEnter(_gate, 200)) return;
+        try
+        {
+            if (_paused || _hwnd == IntPtr.Zero) return;
+            if (!swap.ClickIfDue(_hwnd))
+            {
+                var now = DateTime.Now;
+                _frameIsCurrent = false;
+                if (_capture.Capture(_hwnd, _frame) != CaptureResult.Ok || _frame.LooksBlank()) return;
+                _haveFrame = _frameIsCurrent = true;
+                Raise(swap.Process(_frame, _lastScale, now, _hwnd));
+            }
+            ScheduleGunTick();
+        }
+        catch (Exception) { /* the next normal poll reports it */ }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    void ScheduleGunTick()
+    {
+        if (GunSwap?.ExtraPollDelay(DateTime.Now) is { } delay)
+            _gunTimer?.Change(Math.Max(1, (int)Math.Ceiling(delay.TotalMilliseconds)), Timeout.Infinite);
+    }
 
     void Tick()
     {
         if (_paused) { ExpTest.OnPaused(DateTime.Now); return; }
-        if (!Monitor.TryEnter(_gate)) return;
+        // While the gun swap is on, wait out its short extra poll instead of losing this one.
+        if (!Monitor.TryEnter(_gate, GunSwap is { On: true } ? 500 : 0)) return;
         try
         {
+            IntPtr hwnd = _hwnd = _finder.Find();
+            if (hwnd != IntPtr.Zero) GunSwap?.ClickIfDue(hwnd);
             var now = DateTime.Now;
             _frameIsCurrent = false;
-            IntPtr hwnd = _finder.Find();
             Raise(_drop.Update(hwnd != IntPtr.Zero, now));
 
             if (hwnd == IntPtr.Zero) { if (_drop.Fired) GunSwap?.GameGone(); _unreadable.EndSession(); _level.EndSession(); _stall.EndSession(); NoFrame(new(GameState.NotFound)); return; }
@@ -222,7 +258,11 @@ public sealed class Watcher : IDisposable
         {
             NoFrame(new(GameState.Error, Detail: ex.Message));
         }
-        finally { Monitor.Exit(_gate); }
+        finally
+        {
+            ScheduleGunTick();
+            Monitor.Exit(_gate);
+        }
     }
 
     void CopyArmed(Dictionary<string, bool> into)
@@ -340,6 +380,9 @@ public sealed class Watcher : IDisposable
         using var done = new ManualResetEvent(false);
         if (_timer is not null && _timer.Dispose(done)) done.WaitOne(TimeSpan.FromSeconds(3));
         _timer = null;
+        using var gunDone = new ManualResetEvent(false);
+        if (_gunTimer is not null && _gunTimer.Dispose(gunDone)) gunDone.WaitOne(TimeSpan.FromSeconds(3));
+        _gunTimer = null;
         SwapCollector(null)?.Dispose();
         lock (_gate) _capture.Dispose();
     }
