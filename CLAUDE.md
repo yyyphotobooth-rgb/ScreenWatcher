@@ -27,7 +27,9 @@ Discord bot (Discord.Net, runs inside the app).
 - `src/ScreenWatcher/Capture`: window finder + Windows.Graphics.Capture (WGC) window capture, client area cropped from the
   captured frame. PrintWindow is not used (it made the game flash white).
 - `src/ScreenWatcher/Detection`: `IFrameDetector` (add new frame detectors here, e.g. ammo), death
-  analyzer + detector, game-drop detector.
+  analyzer + detector, game-drop detector. Death = gauge dark + navy box, unless the box is certainly another ✓/✕ popup
+  (`PopupReader`, detectors.json `popup`, for everyone since 1.6.2): kind Death / Other / Unreadable from both ends of the
+  dialog's sentence. Only Other stops the alert; stretched HUD, covered text or buttons = gauge + box alone decide.
 - `src/ScreenWatcher/Detection/Hud`: HUD value readers and their alert logic (`IHudDetector`): kill
   counter, item bar, buffs, war pillars, level line. Digit shapes for the kill counter are in `glyphs.json`,
   item icons in `icons.json` (both built from the labelled crops in `samples/labelled`); item counts are
@@ -84,10 +86,10 @@ Discord bot (Discord.Net, runs inside the app).
   the item bar seen and the ship alive for 10 s; buff must be back within 5 s; failure = message now and every 30 min,
   next try after 30 min. `OwnerActionQueue`: a mode holds it from its
   first input until the result is checked; the gun swap ignores frames meanwhile. Journal: `auto_buff`.
-  `OwnerModes`: runs the modes on each normal poll, popup first. Popup closer (detectors.json `popup`, `PopupReader`,
+  `OwnerModes`: runs the modes on each normal poll, popup first. Popup closer (detectors.json `popup`,
   `PopupCloser`): any centred navy band with ✓/✕ glyphs, only while a mode has an action waiting, in view >= 2 s -> ONE
   click on ✕, modes wait until it is gone (after 5 s they go on). Never when the HP gauge is not positively filled, never on
-  the death dialog (same look; told apart by its own text mask), never on a stretched HUD. Journal: `gun_swap` popup_*.
+  the death dialog or an unreadable text (only kind Other), never on a stretched HUD. Journal: `gun_swap` popup_*.
 - `src/ScreenWatcher/Collection`: optional "Collect data" mode (HUD crops + full frames saved to
   %LOCALAPPDATA%\ScreenWatcher\collect, size-capped; writes on a background thread).
 - `src/ScreenWatcher/Diagnostics`: field-trial diagnostics, all under %LOCALAPPDATA%\ScreenWatcher:

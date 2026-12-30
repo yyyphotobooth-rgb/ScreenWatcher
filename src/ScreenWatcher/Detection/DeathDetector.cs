@@ -4,12 +4,13 @@ using ScreenWatcher.Imaging;
 namespace ScreenWatcher.Detection;
 
 /// <summary>
-/// Death = gauge dark AND dialog present, continuously for at least HoldSeconds.
+/// Death = gauge dark AND dialog present AND that dialog not certainly another popup, continuously for at
+/// least HoldSeconds. When the dialog's text cannot be checked, gauge and dialog alone decide.
 /// Fires once per death; re-arms only when the HP fill is seen again.
 /// </summary>
-public sealed class DeathDetector(DeathConfig config) : IFrameDetector
+public sealed class DeathDetector(DeathConfig config, PopupConfig popup) : IFrameDetector
 {
-    readonly DeathFrameAnalyzer _analyzer = new(config);
+    readonly DeathFrameAnalyzer _analyzer = new(config, popup);
     readonly TimeSpan _hold = TimeSpan.FromSeconds(config.HoldSeconds);
     DateTime? _since;
 
@@ -30,7 +31,7 @@ public sealed class DeathDetector(DeathConfig config) : IFrameDetector
             return null;
         }
 
-        if (!(o.GaugeDead && o.DialogPresent))
+        if (!o.Dead)
         {
             _since = null;
             return null;

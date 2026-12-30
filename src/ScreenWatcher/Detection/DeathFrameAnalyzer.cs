@@ -7,11 +7,19 @@ namespace ScreenWatcher.Detection;
 /// <param name="GaugeDead">Both inner halves of the HP gauge are dark.</param>
 /// <param name="HpFilled">The HP (left, red) half shows fill again.</param>
 /// <param name="DialogPresent">The navy "return to town?" box is at the client centre.</param>
-public readonly record struct DeathObservation(bool GaugeDead, bool HpFilled, bool DialogPresent);
+/// <param name="OtherPopup">That box is certainly another ✓/✕ popup (its text was read). False also when the text
+/// could not be checked: stretched HUD, buttons or text covered.</param>
+public readonly record struct DeathObservation(bool GaugeDead, bool HpFilled, bool DialogPresent, bool OtherPopup = false)
+{
+    /// <summary>Gauge and dialog say dead, and the dialog's text does not say otherwise.</summary>
+    public bool Dead => GaugeDead && DialogPresent && !OtherPopup;
+}
 
 /// <summary>Turns a frame into a <see cref="DeathObservation"/> using colour checks on small patches.</summary>
-public sealed class DeathFrameAnalyzer(DeathConfig config)
+public sealed class DeathFrameAnalyzer(DeathConfig config, PopupConfig popup)
 {
+    readonly PopupReader _popup = new(popup, config.Dialog);
+
     public DeathObservation Analyze(Frame frame) => Analyze(frame, HudScale.One);
 
     /// <summary>Config coordinates are the 1.0 HUD layout; <paramref name="scale"/> maps them onto
@@ -36,7 +44,10 @@ public sealed class DeathFrameAnalyzer(DeathConfig config)
 
         bool gaugeDead = leftDark == g.LeftPatches.Length && rightDark == g.RightPatches.Length;
         bool hpFilled = leftRed >= g.MinHpFilledPatches;
-        return new DeathObservation(gaugeDead, hpFilled, DialogPresent(frame, scale));
+        bool dialog = DialogPresent(frame, scale);
+        // The text is looked at only when it decides something.
+        bool other = gaugeDead && dialog && _popup.Read(frame, scale) is { Kind: PopupKind.Other };
+        return new DeathObservation(gaugeDead, hpFilled, dialog, other);
     }
 
     public bool DialogPresent(Frame frame) => DialogPresent(frame, HudScale.One);

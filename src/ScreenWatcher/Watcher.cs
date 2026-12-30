@@ -80,7 +80,7 @@ public sealed class Watcher : IDisposable
         _config = config;
         _finder = new GameWindowFinder(config.Window);
         _drop = new GameDropDetector(config.Drop);
-        _death = new DeathDetector(config.Death);
+        _death = new DeathDetector(config.Death, config.Popup);
         _scale = new HudScaleTracker(config.HudScale);
         _frameDetectors = [_death];
         var glyphs = GlyphSet.ParseAll(AppFiles.ReadText(GlyphSet.FileName));

@@ -7,7 +7,7 @@ namespace ScreenWatcher.Tests;
 /// <summary>Detector A against the reference samples: every dead sample detects, every alive one does not.</summary>
 public class DeathSampleTests(ITestOutputHelper output)
 {
-    readonly DeathFrameAnalyzer _analyzer = new(TestData.Config.Death);
+    readonly DeathFrameAnalyzer _analyzer = new(TestData.Config.Death, TestData.Config.Popup);
 
     // Full window snips: file, client x, y, w, h.
     public static TheoryData<string, int, int, int, int> DeadFull => new()
@@ -75,7 +75,7 @@ public class DeathSampleTests(ITestOutputHelper output)
 
     static List<WatchEvent> RunFor(Frame frame, int seconds)
     {
-        var detector = new DeathDetector(TestData.Config.Death);
+        var detector = new DeathDetector(TestData.Config.Death, TestData.Config.Popup);
         var t0 = new DateTime(2026, 1, 1, 12, 0, 0);
         var events = new List<WatchEvent>();
         for (int s = 0; s <= seconds; s++)

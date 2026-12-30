@@ -254,7 +254,12 @@ public sealed record AutoBuffConfig(
     string BlueDoneMessage, string BlueFailedMessage, string ExpDoneMessage, string ExpFailedMessage,
     double CardMaxDistance, int CardFromRow, string[] Card, double BlueItemMaxDistance, string[] BlueItem);
 
-/// <summary>Owner-only popup closer (GunSwap/). See the comments in detectors.json "popup".</summary>
+/// <summary>Popups with ✓/✕ buttons (Detection/PopupReader.cs; Grace/CloseSeconds: owner-only closer). See the comments
+/// in detectors.json "popup".</summary>
 public sealed record PopupConfig(
     double GraceSeconds, double CloseSeconds, int CloseX, int OkX, int[] CloseY, int[] BodyX, int MinBright, double MinContrast, double CloseMinShare, double OkMinShare,
-    string[] Close, string[] Ok, int[] DeathTextAt, double DeathTextMinShare, string[] DeathText);
+    double MaxStretch, string[] Close, string[] Ok,
+    double DeathTextMinShare, double OtherTextMaxShare, double ReadableMinShare, DeathTextEnd[] DeathText);
+
+/// <summary>One end of the death dialog's sentence: place, the columns inside every popup box, text mask.</summary>
+public sealed record DeathTextEnd(int[] At, int[] Inner, string[] Text);

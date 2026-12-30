@@ -78,11 +78,11 @@ public class HudScaleTests(ITestOutputHelper output)
         var scale = tracker.Update(frame);
         Assert.True(tracker.Current, "ring should be found");
 
-        var o = new DeathFrameAnalyzer(TestData.Config.Death).Analyze(frame, scale);
+        var o = new DeathFrameAnalyzer(TestData.Config.Death, TestData.Config.Popup).Analyze(frame, scale);
         output.WriteLine($"{file} {frame.Width}x{frame.Height} {tracker.Describe()} => {o}");
         LogPatches(frame, scale);
 
-        var detector = new DeathDetector(TestData.Config.Death);
+        var detector = new DeathDetector(TestData.Config.Death, TestData.Config.Popup);
         var t0 = new DateTime(2026, 1, 1, 12, 0, 0);
         int events = 0;
         for (int s = 0; s <= 3; s++)
@@ -108,7 +108,7 @@ public class HudScaleTests(ITestOutputHelper output)
     {
         // Documents the reported bug: the old fixed coordinates do not see this death.
         var frame = TestData.DesktopClientFrame("from-chat/dead_1920x1440_missed.png", 34, 31, 1920, 1421);
-        var o = new DeathFrameAnalyzer(TestData.Config.Death).Analyze(frame, HudScale.One);
+        var o = new DeathFrameAnalyzer(TestData.Config.Death, TestData.Config.Popup).Analyze(frame, HudScale.One);
         output.WriteLine(o.ToString());
         Assert.False(o.GaugeDead && o.DialogPresent);
     }

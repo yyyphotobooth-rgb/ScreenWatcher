@@ -1,12 +1,13 @@
 using System.Drawing;
 using ScreenWatcher.Config;
+using ScreenWatcher.Detection;
 
 namespace ScreenWatcher.GunSwap;
 
 /// <summary>
 /// Owner-only: a popup with ✓/✕ buttons in the way of an owner mode's action is closed with ONE click on its
 /// ✕, then the modes wait until it is gone. Never while the ship is not known to be alive, never on the
-/// death dialog (told apart by its text too), never while no mode has anything to do. Takes the shared
+/// death dialog or a popup whose text cannot be judged, never while no mode has anything to do. Takes the shared
 /// queue; a buff mode in the middle of its steps lends it. Polling thread only.
 /// </summary>
 public sealed class PopupCloser(PopupConfig config, IGunInput input, OwnerActionQueue queue, Func<DateTime>? clock = null)
@@ -47,7 +48,7 @@ public sealed class PopupCloser(PopupConfig config, IGunInput input, OwnerAction
             if (!_stuck) { _stuck = true; Log("popup_stays"); }
             return false;
         }
-        if (asker is null || !alive || popup.IsDeathDialog || !input.IsForeground(game)) return false;
+        if (asker is null || !alive || popup.Kind != PopupKind.Other || !input.IsForeground(game)) return false;
         if (input.UserBusy() || (now - _seenSince.Value).TotalSeconds < config.GraceSeconds) return true;
         if (!queue.TryInterrupt(this, asker)) return false;   // a swap is being verified: next poll
         var at = _clock();

@@ -13,7 +13,7 @@ public class PopupTests
     static readonly Config.WatcherConfig W = TestData.Config;
     static readonly IntPtr Game = 1;
     static readonly DateTime T0 = new(2026, 12, 30, 13, 0, 0);
-    static readonly DeathFrameAnalyzer Death = new(W.Death);
+    static readonly DeathFrameAnalyzer Death = new(W.Death, W.Popup);
 
     static Frame Load(string file) => TestData.ClientFrame(file, 0, 0, 1920, 1080);
 
@@ -46,11 +46,11 @@ public class PopupTests
         var p = Assert.NotNull(Read(Load(file)));
         Assert.InRange(p.Close.X, 976, 978);
         Assert.InRange(p.Close.Y, y - 1, y + 2);
-        Assert.False(p.IsDeathDialog);
+        Assert.Equal(PopupKind.Other, p.Kind);
     }
 
     [Fact]
-    public void FindsItOnNativePixels() => Assert.False(Assert.NotNull(Read(Native())).IsDeathDialog);
+    public void FindsItOnNativePixels() => Assert.Equal(PopupKind.Other, Assert.NotNull(Read(Native())).Kind);
 
     public static TheoryData<string, int, int, int, int> Dead => new()
     {
@@ -63,7 +63,7 @@ public class PopupTests
     /// <summary>Whatever the gauge says: the dialog's own text is enough.</summary>
     [Theory, MemberData(nameof(Dead))]
     public void DeathDialogIsNeverAnotherPopup(string file, int x, int y, int w, int h) =>
-        Assert.True(Read(TestData.ClientFrame(file, x, y, w, h)) is null or { IsDeathDialog: true });
+        Assert.Equal(PopupKind.Death, Assert.NotNull(Read(TestData.ClientFrame(file, x, y, w, h))).Kind);
 
     [Fact]
     public void StretchedHudHasNoPopups() => Assert.Null(Read(HudTestData.Dead1920x1440.Load(), HudTestData.Dead1920x1440.Scale));
@@ -241,11 +241,12 @@ public class PopupTests
     {
         var frame = Load(F + "115154_560_death_full.jpg");
         var view = Read(frame);
-        Assert.True(view!.Value.IsDeathDialog);
+        Assert.Equal(PopupKind.Death, view!.Value.Kind);
         var input = new FakeInput();
         var closer = new PopupCloser(W.Popup, input, new OwnerActionQueue(), () => T0);
         for (int i = 0; i < 60; i++) Assert.False(closer.Process(view, T0.AddSeconds(i), Game, asker: this, alive: true));
-        for (int i = 60; i < 120; i++) Assert.False(closer.Process(view.Value with { IsDeathDialog = false }, T0.AddSeconds(i), Game, asker: this, alive: false));
+        for (int i = 60; i < 120; i++) Assert.False(closer.Process(view.Value with { Kind = PopupKind.Unreadable }, T0.AddSeconds(i), Game, asker: this, alive: true));
+        for (int i = 120; i < 180; i++) Assert.False(closer.Process(view.Value with { Kind = PopupKind.Other }, T0.AddSeconds(i), Game, asker: this, alive: false));
         Assert.Empty(input.Sent);
     }
 

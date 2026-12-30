@@ -11,7 +11,7 @@ public class DetectorLogicTests
     static readonly DeathObservation DarkGaugeOnly = new(GaugeDead: true, HpFilled: false, DialogPresent: false);
     static readonly DeathObservation DialogOnly = new(GaugeDead: false, HpFilled: false, DialogPresent: true);
 
-    static DeathDetector NewDeath() => new(TestData.Config.Death);
+    static DeathDetector NewDeath() => new(TestData.Config.Death, TestData.Config.Popup);
     static GameDropDetector NewDrop() => new(TestData.Config.Drop);
 
     /// <summary>Feeds one observation per step; returns the step indexes where an event fired.</summary>
