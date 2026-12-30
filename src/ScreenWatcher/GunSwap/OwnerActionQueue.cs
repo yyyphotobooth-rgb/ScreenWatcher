@@ -14,7 +14,7 @@ public sealed class OwnerActionQueue
     static readonly TimeSpan AskAgainWithin = TimeSpan.FromSeconds(3), InventoryKeyGap = TimeSpan.FromSeconds(4);
 
     readonly List<(object Who, DateTime Asked)> _waiting = [];
-    object? _holder;
+    object? _holder, _lender;
     DateTime _keyAt = DateTime.MinValue;
 
     /// <summary>Asks for the queue. True: <paramref name="who"/> holds it now (or already did).</summary>
@@ -31,6 +31,21 @@ public sealed class OwnerActionQueue
         return true;
     }
 
+    /// <summary>The popup closer's way in: takes a free queue at once, or borrows it from
+    /// <paramref name="asker"/> when that is the holder (it is between two of its steps and gets the queue
+    /// back on release). False: another mode holds it.</summary>
+    public bool TryInterrupt(object who, object asker)
+    {
+        if (ReferenceEquals(_holder, who)) return true;
+        if (_holder is not null)
+        {
+            if (!ReferenceEquals(_holder, asker)) return false;
+            _lender = _holder;
+        }
+        _holder = who;
+        return true;
+    }
+
     public bool Holds(object who) => ReferenceEquals(_holder, who);
 
     /// <summary>Another mode is in the middle of its action.</summary>
@@ -39,7 +54,8 @@ public sealed class OwnerActionQueue
     /// <summary>Done, or not wanted any more.</summary>
     public void Release(object who)
     {
-        if (ReferenceEquals(_holder, who)) _holder = null;
+        if (ReferenceEquals(_lender, who)) _lender = null;
+        if (ReferenceEquals(_holder, who)) (_holder, _lender) = (_lender, null);
         _waiting.RemoveAll(w => ReferenceEquals(w.Who, who));
     }
 
@@ -53,8 +69,8 @@ public sealed class OwnerActionQueue
 }
 
 /// <summary>What the watcher saw on one poll, for the two buff modes. <c>Ready</c>: the item bar has been
-/// on screen and the ship alive for ReadySeconds (not a loading or login screen).</summary>
-public readonly record struct BuffPoll(DateTime Now, IntPtr Game, bool Present, bool Gone, bool Ready);
+/// on screen and the ship alive for ReadySeconds (not a loading or login screen). <c>Alive</c>: not dead on this frame.</summary>
+public readonly record struct BuffPoll(DateTime Now, IntPtr Game, bool Present, bool Gone, bool Ready, bool Alive = true);
 
 /// <summary>
 /// Shared part of the owner-only buff modes: on/off (never saved, off when created), the queue, and the
@@ -143,13 +159,17 @@ public abstract class BuffMode(AutoBuffConfig config, IGunInput input, OwnerActi
         return false;
     }
 
-    protected WatchEvent Done(DateTime now, string? detail = null, string note = "", params (string, object?)[] fields)
+    /// <summary>In the middle of an action, or about to start one (the shared conditions, input aside).</summary>
+    public bool WantsInput(in BuffPoll p) =>
+        Running || (On && !p.Present && p.Ready && p.Gone && p.Now >= RetryAt && (p.Now - UsedAt).TotalSeconds >= Config.VerifySeconds);
+
+    protected WatchEvent Done(DateTime now, string note = "", params (string, object?)[] fields)
     {
         Queue.Release(this);
         Forget();
         Status = "มีบัพ";
         Log("done", fields);
-        return new WatchEvent(WatchEventKind.Hud, string.Format(doneMessage, detail) + note, now, AlertId);
+        return new WatchEvent(WatchEventKind.Hud, doneMessage + note, now, AlertId);
     }
 
     /// <summary>A failed action. <paramref name="wait"/>: the next try only after RepeatMinutes (an item may

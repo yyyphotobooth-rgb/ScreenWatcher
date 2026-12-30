@@ -70,17 +70,24 @@ Discord bot (Discord.Net, runs inside the app).
   (`ClickIfDue`, before capturing); verify within 2 s (never shifts the timer), retry 1 s after a failure.
   Extra polls (`ExtraPollDelay`, `Watcher.GunTick`: 4/s within 3 s of the due time and while verifying)
   run the gun swap only, never the other detectors; inventory closed -> "i" once; only while the game is
-  in front and the user holds no mouse button / Shift / Ctrl / Alt; 2 failed swaps in a row -> off +
-  Discord message; game window gone -> off. The game refuses a swap for ~20 s after the last one
+  in front and the user holds no mouse button / Shift / Ctrl / Alt; never switches itself off (1.6.1): 2 failed swaps in
+  a row -> "มีปัญหา" message once, 30 s without input, try again (one "i" per try) for ever; one more message after
+  10 min of failing, "กลับมาทำงานแล้ว" on the first success. Dead = waits, no failure. Game window gone -> stays on but
+  sends nothing until item bar seen + ship alive for 10 s (`GameReady`). The game refuses a swap for ~20 s after the last one
   ("เวลาใช้ซ้ำ"), so no timer below ~21 s. Journal: `gun_swap`. Tests always fake `IGunInput`.
   Auto buffs (detectors.json `autoBuff`, `BuffModes`; lines directly under their buff lines, own Discord messages, sent
-  even when the buff's own alert is off): `BlueCardMode` "เติมใบฟ้าอัตโนมัติ": ใบฟ้า gone >= 10 s -> key of the first of
-  the ten ITEM BAR slots showing the icon (never the inventory). `MonsterBuffMode` "กดบัพมอน 300 ตัวอัตโนมัติ": buff
+  even when the buff's own alert is off): both in `InventoryBuffMode.cs`. `BlueCardMode` "เติมใบฟ้าอัตโนมัติ": ใบฟ้า gone >= 10 s ->
+  double-click any ใบฟ้า item in the INVENTORY grid (visible page first, else the bottom), back to the top; it is a WORN
+  item ("Power Leveling Set"), the item bar key does nothing. `MonsterBuffMode` "กดบัพมอน 300 ตัวอัตโนมัติ": buff
   gone >= 10 s AND no kill panel >= 10 s (works without having seen a count; tooltip text over it = unknown) -> open the
   inventory, wheel to the bottom, double-click the card by picture, wheel to the top until the guns show. Both: only with
   the item bar seen and the ship alive for 10 s; buff must be back within 5 s; failure = message now and every 30 min,
-  next try after 30 min (none left on the bar: used as soon as one appears). `OwnerActionQueue`: a mode holds it from its
+  next try after 30 min. `OwnerActionQueue`: a mode holds it from its
   first input until the result is checked; the gun swap ignores frames meanwhile. Journal: `auto_buff`.
+  `OwnerModes`: runs the modes on each normal poll, popup first. Popup closer (detectors.json `popup`, `PopupReader`,
+  `PopupCloser`): any centred navy band with ✓/✕ glyphs, only while a mode has an action waiting, in view >= 2 s -> ONE
+  click on ✕, modes wait until it is gone (after 5 s they go on). Never when the HP gauge is not positively filled, never on
+  the death dialog (same look; told apart by its own text mask), never on a stretched HUD. Journal: `gun_swap` popup_*.
 - `src/ScreenWatcher/Collection`: optional "Collect data" mode (HUD crops + full frames saved to
   %LOCALAPPDATA%\ScreenWatcher\collect, size-capped; writes on a background thread).
 - `src/ScreenWatcher/Diagnostics`: field-trial diagnostics, all under %LOCALAPPDATA%\ScreenWatcher:

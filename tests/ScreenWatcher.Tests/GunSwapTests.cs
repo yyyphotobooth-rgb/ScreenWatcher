@@ -28,7 +28,7 @@ public class GunSwapTests
         public Action? Clicked;
         public bool DoubleClick(IntPtr game, Point client) { if (ClickWorks) { Clicks.Add(client); Clicked?.Invoke(); } return ClickWorks; }
         public bool PressInventoryKey(IntPtr game) { KeyPresses++; return true; }
-        public bool PressSlotKey(IntPtr game, int slot) => throw new InvalidOperationException("gun swap never presses a slot key");
+        public bool Click(IntPtr game, Point client) => throw new InvalidOperationException("only the popup closer single-clicks");
         public bool Wheel(IntPtr game, Point client, int notches) => throw new InvalidOperationException("gun swap never scrolls");
     }
 
@@ -178,7 +178,10 @@ public class GunSwapTests
         public Point Other = new(466, 549);
         /// <summary>Seconds from the click until a frame shows the other gun; from a poll's start to its frame's result.</summary>
         public double SwapLag = 0.4, PollCost = 0.02;
-        public WatchEvent? Stopped;
+        public readonly List<(double At, WatchEvent Event)> Said = [];
+        public WatchEvent? Stopped => Said.Count > 0 ? Said[^1].Event : null;
+        public string[] Texts => [.. Said.Select(x => x.Event.Message)];
+
         DateTime _nextMain = T0;
         DateTime? _swapAt;
 
@@ -202,7 +205,7 @@ public class GunSwapTests
             var view = Visible ? new InventoryView(true, Equipped, OtherThere ? Other : null, new Rectangle(389, 284, 382, 508)) : default;
             var started = Now;
             Now = Now.AddSeconds(PollCost);
-            Stopped = Swapper.Update(view, started, Game, Client) ?? Stopped;
+            if (Swapper.Update(view, started, Game, Client) is { } e) Said.Add(((started - T0).TotalSeconds, e));
         }
 
         /// <summary>One normal poll and the extra ones until the next is due.</summary>
@@ -334,18 +337,57 @@ public class GunSwapTests
     }
 
     [Fact]
-    public void TwoFailedSwapsStopTheMode()
+    public void TwoFailedSwapsAreReportedAndTriedAgainAfter30Seconds()
     {
         var s = new Sim { GameObeys = false };
-        s.Poll(60);
+        s.Poll(50);
         Assert.Equal(2, s.Input.Clicks.Count);
-        Assert.False(s.Swapper.On);
-        Assert.NotNull(s.Stopped);
-        Assert.StartsWith("เปลี่ยนปืนอัตโนมัติหยุดทำงาน: ", s.Stopped.Message);
-        Assert.True(s.Stopped.Message.Length > C.StoppedMessage.Length);
-        Assert.Equal(new Rectangle(389, 284, 382, 508), s.Stopped.Crop);
-        Assert.Equal(2, s.Journal.Count(j => j.StartsWith("failed")));
-        Assert.Contains(s.Journal, j => j.StartsWith("stopped"));
+        Assert.True(s.Swapper.On);
+        Assert.Equal("เปลี่ยนปืนอัตโนมัติมีปัญหา: กดเปลี่ยนแล้วแต่ช่องปืนไม่เปลี่ยน", Assert.Single(s.Texts));
+        Assert.Equal(new Rectangle(389, 284, 382, 508), s.Stopped!.Crop);
+        Assert.StartsWith("ลองใหม่ใน ", s.Swapper.Status);
+        s.Poll(10);
+        Assert.InRange(s.Intervals[1], 30, 33);                   // nothing is sent during the pause
+        Assert.Single(s.Texts);
+        Assert.DoesNotContain(s.Journal, j => j.StartsWith("stopped"));
+    }
+
+    /// <summary>15 minutes of failures, then it works again: exactly three messages, whatever the reason.</summary>
+    [Theory]
+    [InlineData("gun", "หาปืนอีกกระบอกไม่เจอ")]
+    [InlineData("inventory", "เปิดหน้าช่องเก็บของไม่ได้")]
+    [InlineData("refused", "กดเปลี่ยนแล้วแต่ช่องปืนไม่เปลี่ยน")]
+    public void FailingFor15MinutesThenWorking(string what, string reason)
+    {
+        var s = new Sim { OtherThere = what != "gun", Visible = what != "inventory", GameObeys = what != "refused" };
+        s.Poll(15 * 60);
+        Assert.True(s.Swapper.On);
+        Assert.Equal(["เปลี่ยนปืนอัตโนมัติมีปัญหา: " + reason, "เปลี่ยนปืนอัตโนมัติยังมีปัญหาเกิน 10 นาทีแล้ว: " + reason], s.Texts);
+        Assert.InRange(s.Said[1].At - s.Said[0].At, 600, 660);
+        s.OtherThere = s.Visible = s.GameObeys = true;
+        s.Poll(300);
+        Assert.Equal(3, s.Said.Count);
+        Assert.Equal("เปลี่ยนปืนอัตโนมัติกลับมาทำงานแล้ว", s.Texts[2]);
+        Assert.InRange(s.Input.Clicks.Count, what == "refused" ? 40 : 8, 80);
+
+        s.GameObeys = false;                                      // a new problem is reported again
+        s.Poll(120);
+        Assert.Equal(4, s.Said.Count);
+        Assert.StartsWith("เปลี่ยนปืนอัตโนมัติมีปัญหา: ", s.Texts[3]);
+    }
+
+    /// <summary>Alt-tabbed for long: no failure time adds up, nothing is said.</summary>
+    [Fact]
+    public void TimeNotInFrontIsNotFailing()
+    {
+        var s = new Sim { OtherThere = false };
+        s.Poll(60);
+        Assert.Single(s.Said);
+        s.Input.Foreground = false;
+        s.Poll(1200);
+        s.Input.Foreground = true;
+        s.Poll(120);
+        Assert.Single(s.Said);
     }
 
     [Fact]
@@ -362,18 +404,6 @@ public class GunSwapTests
         }
         Assert.True(s.Swapper.On);
         Assert.Null(s.Stopped);
-    }
-
-    [Fact]
-    public void GunMissingFromTheGridStopsTheMode()
-    {
-        var s = new Sim { OtherThere = false };
-        s.Poll(21 + 15);
-        Assert.True(s.Swapper.On);     // one failed swap so far
-        s.Poll(30);
-        Assert.False(s.Swapper.On);
-        Assert.Empty(s.Input.Clicks);
-        Assert.Contains("ไม่เจอ", s.Stopped!.Message);
     }
 
     [Fact]
@@ -400,13 +430,15 @@ public class GunSwapTests
     }
 
     [Fact]
-    public void InventoryThatNeverOpensStopsAfterOneKeyPress()
+    public void InventoryThatNeverOpensGetsOneKeyPressPerTry()
     {
         var s = new Sim { Visible = false };
-        s.Poll(60);
-        Assert.Equal(1, s.Input.KeyPresses);
-        Assert.False(s.Swapper.On);
+        s.Poll(50);
+        Assert.Equal(2, s.Input.KeyPresses);                      // two tries, then the pause
+        Assert.True(s.Swapper.On);
         Assert.Equal(Client, s.Stopped!.Crop);
+        s.Poll(30);
+        Assert.InRange(s.Input.KeyPresses, 3, 4);
     }
 
     [Fact]
@@ -438,12 +470,22 @@ public class GunSwapTests
     }
 
     [Fact]
-    public void GameGoneSwitchesOff()
+    public void GameGoneStaysOnButSendsNothingUntilTheGameIsReady()
     {
         var s = new Sim();
         s.Poll(3);
         s.Swapper.GameGone();
-        Assert.False(s.Swapper.On);
+        s.Swapper.GameGone();
+        Assert.True(s.Swapper.On);
+        Assert.False(s.Swapper.ClickIfDue(Game));
+        Assert.Equal(1, s.Journal.Count(j => j.StartsWith("waiting")));
+        using var b = Shot(HoldYellow);
+        var frame = ToFrame(b);
+        for (int t = 0; t < 100; t++) Assert.Null(s.Swapper.Process(frame, HudScale.One, s.Now.AddSeconds(t), Game));
+        Assert.Empty(s.Input.Clicks);
+        Assert.Equal(GunSwapper.WaitGame, s.Swapper.Status);
+        s.Swapper.GameReady();
+        Near(21, s.SecondsToClick());
     }
 
     [Fact]

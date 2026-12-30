@@ -587,13 +587,17 @@
     "verifySeconds": 2,             // the equipped slot must change within this after the double-click
     "retrySeconds": 1,              // wait before the next try after a failed swap
     "notFoundSeconds": 10,          // gun / inventory not readable this long (tooltip over it...) = one failed swap
-    "maxFailures": 2,               // failed swaps in a row that switch the mode off
-    "hiddenSeconds": 0.9,           // inventory not seen this long before "i" is pressed (once)
+    "maxFailures": 2,               // failed swaps in a row = a problem: message once, pause, try again (never switches itself off)
+    "pauseSeconds": 30,             // nothing is sent during the pause
+    "longFailMinutes": 10,          // still failing after this long: one more message
+    "hiddenSeconds": 0.9,           // inventory not seen this long before "i" is pressed (once per try)
     "fastPollMs": 250,              // extra polls of this mode only, within fastWindowSeconds of the due time
     "fastWindowSeconds": 3,         //   and while a swap is verified; otherwise the normal 1 poll/s
     "targetMaxAgeSeconds": 2,       // the other gun located at most this long ago is clicked at the due time without a new frame
     "searchSeconds": 0.9,           // after a whole-frame search without a result, wait this long before the next
-    "stoppedMessage": "เปลี่ยนปืนอัตโนมัติหยุดทำงาน: ",
+    "problemMessage": "เปลี่ยนปืนอัตโนมัติมีปัญหา: ",
+    "longProblemMessage": "เปลี่ยนปืนอัตโนมัติยังมีปัญหาเกิน 10 นาทีแล้ว: ",
+    "recoveredMessage": "เปลี่ยนปืนอัตโนมัติกลับมาทำงานแล้ว",
     // Positions are the 1.0 layout relative to a reference point 4 px left of and above the "title"
     // text (client 393,290 on the measured frame); the window is
     // searched for anywhere (title, else the SPI / WP label, else a gun where the window last was).
@@ -601,7 +605,7 @@
     "gridAt": [ 25, 251 ],          // inside of the grid's first slot
     "gridPitch": 32, "gridColumns": 10, "gridRows": 6,
     "clickAt": [ 16, 8 ],           // double-click point inside a slot
-    "windowRect": [ -4, -6, 382, 508 ],  // inventory window: picture of the "stopped" message
+    "windowRect": [ -4, -6, 382, 508 ],  // inventory window: picture of the messages
     // A gun icon matches when the mean colour difference per channel is at most this (measured: same
     // gun 0.0, the other gun 18.4). "lockFrom": the lock badge covers x < [0], y >= [1]: not compared.
     "maxDistance": 6,
@@ -704,19 +708,17 @@
   },
 
   "autoBuff": {
-    // OWNER-ONLY "เติมใบฟ้าอัตโนมัติ" and "กดบัพมอน 300 ตัวอัตโนมัติ" (GunSwap/BlueCardMode.cs, MonsterBuffMode.cs;
+    // OWNER-ONLY "เติมใบฟ้าอัตโนมัติ" and "กดบัพมอน 300 ตัวอัตโนมัติ" (GunSwap/InventoryBuffMode.cs;
     // same gate and input layer as "gunSwap", always off at start). "Gone" = the buff's own absentSeconds;
     // no kill panel = "kill".absentSeconds. Times in seconds.
     "readySeconds": 10,             // item bar on screen and ship alive this long before anything is pressed
-    "verifySeconds": 5,             // the buff must be back within this after the key / double-click
+    "verifySeconds": 5,             // the buff must be back within this after the double-click
     "repeatMinutes": 30,            // failure: message now and again this often (also the next try)
-    "noneSeconds": 3,               // no ใบฟ้า icon on the item bar this long = none left
     "stepSeconds": 6,               // longest wait of one inventory step
     "scrollNotches": 20,            // one wheel notch = one row or more; 14 rows are hidden at most
     "scrollTries": 3,               // wheel-ups until the guns are in view again
-    "blueDoneMessage": "เติมใบฟ้าแล้ว (ช่อง {0})", "blueFailedMessage": "เติมใบฟ้าไม่สำเร็จ: ",
+    "blueDoneMessage": "เติมใบฟ้าแล้ว", "blueFailedMessage": "เติมใบฟ้าไม่สำเร็จ: ",
     "expDoneMessage": "กดบัพมอน 300 ตัวแล้ว", "expFailedMessage": "กดบัพมอน 300 ตัวไม่สำเร็จ: ",
-    "blueIcon": "blueCardItem",     // icons.json, matched like the other item bar icons (next slot content: 78)
     // บัพมอน card in the inventory (26x26 like the guns). Rows above cardFromRow hold the count and are not
     // compared, nor the lock badge. Mean colour difference: the card 0.0, any other slot 70 or more.
     "cardMaxDistance": 15, "cardFromRow": 11,
@@ -747,6 +749,108 @@
       "002358062E6B082F6C052C6600205A001744112A45385B773E678B9FC6E6BFEFFFCDFBFFD0FFFFBAF0FFDBFFFFD8FFFFBFE7FF6E98B8001742000012001B48002F6B022A6201295D043B781269B4",
       "3E6B9B01215D01276A072E71082F7704277000165300133B00000F00001B00214925446C3A5B803E5D822D4B6E082A5200002B00001A00072C00275D003878023573042F6902316D0A4E98175BA7",
       "406CA82A4C8309235F122A6D1536771B3D7E21488C2348860E30690A2148000E2C00001400000700000800000B00000F000732001C53002F7500337E00307200306B003374084795164E960A2C69"
+      ],
+    // ใบฟ้า item ("Power Leveling Set", blue "Lv" arrows; native 26x26 crop, lock badge corner not compared).
+    // Mean colour difference: the item 0.0, 14.2 with the game's cross-hair drawn over it, any other item 79 or more.
+    "blueItemMaxDistance": 30,
+    "blueItem": [
+      "22D3EC17C9ED18C9ED19C9ED1ACAED1CCAED1BCAED1AC9ED1AC9ED1AC9ED1AC9ED1AC9ED1AC9ED0BC3EC02BEEC02BEEC0BC3EC1AC9ED1AC9ED1AC9ED1AC9ED1AC9ED1AC9ED18C9ED17C9ED25D4EC",
+      "10C7EC0FBEED12C0ED15C2EE16C2EE15C1EE15C0EE15C1EE15C1EE15C0EE15C0EE15C0EE15C0EE00BAECF9FFFFF9FFFF00BAEC15C0EE15C0EE15C0EE15C0EE15C0EE14BFEE12BFED0FBEED14C8ED",
+      "0DC5ED11BAED16BEEF19C0EF1AC2F01ABFEF19BFEE19BDEE19BDEE19BCEE19BCEE19BCEE19BCEE00B6ECF1FFFFF1FFFF00B4EC19BCEE19BCEE0AB9ED00B6EC00B6EC09B7ED00B4EC00B4EC04BCEC",
+      "07BFED13B7EF18BCEF1CBDEF1EBFF01DBCEF1CB9EE1BB8EE1BB7EE1BB7EE1BB7EE1BB6EE1BB7EE00AEECE7FFFFE9FFFF00AEEC1BB7EE1BB7EE00ACECE9FFFFE7FFFF00AEECE7FFFFE9FFFF00AEEC",
+      "08BAEF14B3EF1AB8EF1DBAF01DBEF21BC5F51DB5EF1DB2EE1CB4EE1CB1EE1CB3EE1CB1EE1CB1EE00A6ECE1FFFFDFFFFF00A6EC1CB1EE1CB1EE00A8ECE1FFFFE1FFFF00A6ECDFFFFFE1FFFF00A6EC",
+      "07B2EF13ADEF19B3F01DB6F076FAFEAAFCFE1BC4F61CADEF1BABEF1BAAEF1BAAEF1BA9EF1BAAEF009EECD7FFFFD7FFFF009EEC1BAAEF1BAAEF009EECD7FFFFD9FFFFD7FFFFD9FFFFD7FFFF009EEC",
+      "07ACEE12A7EF18ABF05DF8FECDFFFFD2FFFF9AFBFE1AB3F31BA5EF1AA3EF1AA5F01AA3F01AA2EF0094ECCFFFFFCFFFFF0094EC0094EC0094EC0B9AED0094ECCFFFFFCFFFFFCFFFFF0094EC049DEC",
+      "08A4EE119DEF41E6FEC5FEFFCAFFFFC7FFFFC8FFFF8CFAFE1AA4F01A9DEF1A9DEF18A2F418A8F9008BECC7FFFFC5FFFFC5FFFFC7FFFFC7FFFF008AEC008AECC7FFFFC7FFFFC5FFFF008AEC0A9CED",
+      "0698EA29D9FEB9FFFFC3FFFFC0FFFFC2FFFFC1FFFFBFFFFF7FFAFE189CEC1993EC1997EB189AF00A89E70081E60081E60080E60080E80080E60A85E90A85E90080E80080E8007EE60783E90993E9",
+      "0699E76BFBFE90FCFEB7FFFFB8FFFFB7FFFFBAFFFF9EFDFE89FBFE2FCBFD1990E8178DE71790EB15A3F71887E61787E51598F3159AF21786E71786E61786E61686E51588E61383E50F80E50987E2",
+      "0687E00F7FDF0FA9F9A9FEFFAEFFFFAEFFFFAFFFFF54F3FD159EED1798EA1988E21886E131DEFC99FDFF13A9FB177CE01583E61397F61488E9167CE1167CE1157EE11483E71180E40E76E0097ADE",
+      "0672D60F70D80F9DF3A2FEFFA5FFFFA3FFFFA6FFFF4BEBFD1685E11882DE1880DC11B9FBA5FEFFA8FFFF80FBFE1488E61570D81478DD1387E8137DE2137FE41573DB1370DB0F80E80D80E80870D7",
+      "0564CD0E5ED10E90EE97FEFF9AFFFF9AFFFF9BFFFF3DD8FC166ED61773D713A6F599FDFEA6FFFFA5FFFFA2FFFF63F9FD1471D91465D3136CD81273DB136ED71465D31265D11069D50C75E10768D2",
+      "0554C40C54C80C82E58CFEFF91FFFF91FFFF92FFFF32CCFB1560CD1190E989FCFEA1FFFFA1FFFF9FFFFF9CFFFF98FFFF50F3FD1268D3145CCC135ECD1365D21279E01159CA0F57C90C63D40769D2",
+      "0546BC0C43BE0B74DC83FEFF88FFFF88FFFF89FFFF2ABDFB1252C60F99F231D2FB88FDFE99FFFF96FFFF93FFFF5EFAFD2BCCFB0F7EE21254C61353C70FB5FA7EFCFE0E7FE10F48C00C4BC40665D1",
+      "0438B10B36B70B64D379FEFF7DFFFF7FFFFF80FFFF23B0FB1143BE1346BE124FC366FBFD8DFFFF8FFFFF8DFFFF20BDFA114CC21346BC1348C00E91E98CFEFF96FFFF64F7FD0D54C80B38B70645B8",
+      "042DA90A29AD0A57CA70FEFF74FFFF76FFFF75FFFF1CA5FA1037B31036B4103EB95BF0FD82FFFF7FFFFF80FFFF15ABF91139B6123AB70E73D775FDFE8DFFFF90FFFF92FFFF42D8FC0A34B5062EAA",
+      "041D9F091EA40A4BC16AF5FF6EFFFF6EFFFF6DFFFF1196F20E28AB0F2BAC0F32B152E2FD73FFFF73FFFF76FFFF0B9EF90F2AAE0D59C965F0FD87FFFF88FFFF89FFFF8AFFFF88FFFF28C2FC052CA8",
+      "04129609159C093EB760E9FF66F7FF64F9FF65F6FF0B8AE60E21A20F20A30E23A848D7FD6EFAFF6DFAFF6BF8FF078FF00F21A50B65D10FA7F968EBFE7FFAFF80FBFF80FBFF40D0FD059EF0053FB5",
+      "03088C0814930833AF59DBFF5EEBFF5EEBFF5FE8FF067EDD0D1F990E1F9D0D1FA042CAFC66EDFF66EDFF64EDFF0685E60E209D0E219E0E22A64AD1FC74F0FF76F1FF76F1FF0697EA0A18A2060E9A",
+      "0308820812890828A652CDFE56DDFF59E0FF57DBFF0570D20C1D900D1D920C1D973ABEFC5DE2FF5DE0FF5DE0FF0677DE0D1E940D1E960D1F9C40C7FC69E5FF6AE6FF6AE5FF0688E20A1799060D90",
+      "03077B071181071B9F4CC1FE4ED1FF51D2FF51CDFF0565C90B1C880C1C8A0B1B8F31B2FC54D5FF56D5FF54D5FF056AD60C1D8B0C1D8C0B1D9438BBFC5EDAFF61DBFF62DBFF0574D7081591040B85",
+      "02066F06107606109244B3FE48C5FF49C6FF4CC1FF0458C209197F09188009188529A5FC4FC9FF4DC7FF4ECAFF055BCB0A18810A19830A1A8B2FAFFC56D0FF59D0FF59CEFF0563D0071284040A78",
+      "020566050D6D050D8A3EAAFD42B9FF43BAFF43B7FF034BB707147407157507147C229AF547BEFF47BEFF47BEFF044EC207157708167808158125A3F64EC5FF4EC5FF4EC5FF0352C6061076030970",
+      "01045E040B64040A81369EF53CADFF3DAEFF3DABFF023CB0060F67060F68050F6F198DED40B4FF40B2FF40B2FF033CB806106C06106B0610741B9AEE44BCFF47BAFF47BCFF0241BC040C6C020764",
+      "0001510206580206712685DC2D95F02B91EE379EF4012A9F03085C03085A030861137DDE39A3F739A3F739A4F7022CA503085D03085E030964158AE03FADF83FAEF83DAEF60132AE02075E010358"
+      ]
+  },
+
+  "popup": {
+    // OWNER-ONLY (GunSwap/PopupReader.cs, PopupCloser.cs): a game popup with ✓/✕ buttons in the way of an owner
+    // mode is closed with one click on ✕. Only on the 1.0 HUD; offsets are from the client centre. The box grows with
+    // its text: ✕ row (top of the mask) at +8 with one line (death dialog), +16 with two (event invitation).
+    "graceSeconds": 2,              // on screen this long before it is clicked: time to answer a question of one's own
+    "closeSeconds": 5,              // wait this long for the popup to go; it is never clicked a second time
+    "closeX": 7, "okX": -32, "closeY": [ -4, 60 ],
+    "bodyX": [ -128, -110, 110, 128 ], // navy body beside the buttons, outside the open cross-hair (+-92); narrowest box seen: +-140 (colours: "death".dialog)
+    // '#' = bright glyph pixel (every channel >= minBright, minContrast above the rest on average). The game's
+    // cross-hair is drawn over the glyphs, so a share of them may be missing.
+    "minBright": 90, "minContrast": 70, "closeMinShare": 0.8, "okMinShare": 0.7,
+    "close": [
+      "......................",
+      "......................",
+      "....#............##...",
+      "...###..........###...",
+      "....###........###....",
+      ".....###......###.....",
+      "......###....###......",
+      ".......###..###.......",
+      "........#######.......",
+      ".........####.........",
+      ".........####.........",
+      "........######........",
+      ".......########.......",
+      "......####...###......",
+      ".....####.....###.....",
+      "....####.......###....",
+      "...####.........###...",
+      "....##...........#....",
+      "......................"
+      ],
+    "ok": [
+      "......................",
+      "...................#..",
+      "..................##..",
+      ".................###..",
+      "................####..",
+      "...............#####..",
+      "..............######..",
+      ".............#######..",
+      ".............######...",
+      "............######....",
+      ".....##....######.....",
+      "...#####...#####......",
+      "..######..#####.......",
+      "...###########........",
+      "....#########.........",
+      "......######..........",
+      ".......#####..........",
+      "........###...........",
+      ".........#............"
+      ],
+    // The death dialog's text up to "ต้องการกลับเมือ": never clicked, whatever the HP gauge looks like. Its place is
+    // relative to the client centre (x) and the ✕ row (y). Loose on purpose.
+    "deathTextAt": [ -171, -27 ], "deathTextMinShare": 0.6,
+    "deathText": [
+      ".....................................................................#.#..................",
+      "......##.#..........................................................##.#..................",
+      ".......##.........................................##..#............#####..................",
+      "..................................................####....................................",
+      "...##.#...####.....##...###...###...###...###...####..##....#..#..##...#..####.....##.##..",
+      "..#..#.#......#....##..#...#.#...#.#.....#...#......#.##....#..#..##...#......#....##.##..",
+      "..#....#......#.....#..##..#.....#.###...##..#...#..#..#....#..#...#...#......#.....#..#..",
+      "..#.##.#..##..#.#...#..#...#.....#....#..#...#..#.#.#..#....#..#...#...#..##..#.#...#..#..",
+      "..#..#.#..##..#..#..#..#...#.....#....#..#...#..#..##..#....#..#...#...#..##..#..#..#..#.#",
+      "..#.#..#..#...#..#..#..#...#.....#...##..#...#..##.##..#....#..##.####.#..#...#..#..#..##.",
+      "..##...#..#####...##...#...#.....#...##..#...#..##..#..######..##.##..##..#####...##...#.."
       ]
   }
 }

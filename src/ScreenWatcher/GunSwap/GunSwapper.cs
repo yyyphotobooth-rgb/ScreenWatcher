@@ -11,11 +11,14 @@ namespace ScreenWatcher.GunSwap;
 /// only confirms it), or from the first frame with the new gun after a swap by hand. Runs on the
 /// watcher's polling thread: one call per poll, plus extra polls while <see cref="ExtraPollDelay"/> asks
 /// for them (shortly before a swap is due and while one is verified). Acts only while the game is the foreground window.
-/// MaxFailures failed swaps in a row switch it off. Off when created: the state is never saved.
+/// It never switches itself off: after MaxFailures failed swaps in a row it reports the problem once, sends
+/// nothing for PauseSeconds and tries again, for as long as it takes (one more message after LongFailMinutes,
+/// one when it works again). With the game window gone it waits until <see cref="GameReady"/>.
+/// Off when created: the state is never saved.
 /// </summary>
 public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateTime>? clock = null, OwnerActionQueue? queue = null)
 {
-    public const string WaitForeground = "รอหน้าเกม";
+    public const string WaitForeground = "รอหน้าเกม", WaitGame = "รอเข้าเกม";
 
     readonly InventoryReader _reader = new(config);
     readonly OwnerActionQueue _queue = queue ?? new();
@@ -35,7 +38,12 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     DateTime? _hiddenSince;
     DateTime? _blockedSince;     // something needed has been missing since then
     int _failures;
-    bool _keyPressed;            // "i" already sent for this absence of the inventory
+    bool _keyPressed;            // "i" already sent on this try
+    DateTime _pauseUntil;        // after a problem: no input before this
+    bool _problem, _longReported;
+    double _failingSeconds;      // since the problem was reported, without the time nothing could be tried
+    WatchEvent? _say;
+    volatile bool _gameGone;
 
     /// <summary>On/off (any thread; a switch-on starts from a clean state on the next poll).</summary>
     public bool On
@@ -56,10 +64,21 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     /// <summary>Polling thread: something to journal (event name, details).</summary>
     public event Action<string, (string Key, object? Value)[]>? Logged;
 
-    /// <summary>One poll with a fresh frame. Returns the "stopped" alert when the mode switched itself off.</summary>
+    /// <summary>A swap is due within FastWindowSeconds, or the inventory must be opened: something in the way
+    /// (a popup) should go now. Not while a swap is verified or during a pause.</summary>
+    public bool WantsInput(DateTime now)
+    {
+        if (!_on || _gameGone || _clickedAt is not null) return false;
+        if (_restart) return true;
+        var soon = now.AddSeconds(config.FastWindowSeconds);
+        return soon >= _pauseUntil && (_gun == Gun.Unknown || _hiddenSince is not null || soon >= Due);
+    }
+
+    /// <summary>One poll with a fresh frame. Returns a message about a problem or its end.</summary>
     public WatchEvent? Process(Frame frame, HudScale scale, DateTime now, IntPtr game)
     {
         if (!_on) { _queue.Release(this); return null; }
+        if (_gameGone) { _status = WaitGame; return null; }
         if (_queue.BusyFor(this))
         {
             // Another mode is at work (it may have scrolled the grid): nothing seen now counts.
@@ -109,7 +128,7 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
     /// located moments ago, click there at once. True when a click was sent.</summary>
     public bool ClickIfDue(IntPtr game)
     {
-        if (!_on || _restart || _clickedAt is not null || _gun == Gun.Unknown || _target is not { } target) return false;
+        if (!_on || _restart || _gameGone || _clickedAt is not null || _gun == Gun.Unknown || _target is not { } target) return false;
         var now = _clock();
         if (now < Due || (now - _targetAt).TotalSeconds > config.TargetMaxAgeSeconds) return false;
         return input.IsForeground(game) && !input.UserBusy() && Click(game, target);
@@ -140,19 +159,20 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             _target = null;
             _nextTry = DateTime.MinValue;
             _failures = 0;
-            _keyPressed = false;
+            _keyPressed = _problem = _longReported = false;
+            _pauseUntil = DateTime.MinValue;
         }
+        if (_problem && _lastPoll is { } last) _failingSeconds += Math.Clamp((now - last).TotalSeconds, 0, 2);
         _lastPoll = now;
-        string? stop = Step(view, now, game);
+        _say = null;
+        Step(view, now, game);
         if (_clickedAt is null) _queue.Release(this);   // swap verified or judged failed
-        if (stop is null) return null;
-        On = false;
-        Log("stopped", ("reason", stop));
-        return new WatchEvent(WatchEventKind.Hud, config.StoppedMessage + stop, now, AlertIds.GunSwap, view.Visible ? view.Window : client);
+        return _say is { } e ? e with { Crop = view.Visible ? view.Window : client } : null;
     }
 
-    /// <summary>Returns the reason when the mode must stop.</summary>
-    string? Step(InventoryView view, DateTime now, IntPtr game)
+    void Say(string message, DateTime now) => _say = new WatchEvent(WatchEventKind.Hud, message, now, AlertIds.GunSwap);
+
+    void Step(InventoryView view, DateTime now, IntPtr game)
     {
         if (view.Equipped != Gun.Unknown && view.Equipped != _gun)
         {
@@ -163,11 +183,20 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
                 Log("swap", ("by", click is null ? "hand" : "auto"), ("from", Name(_gun)), ("to", Name(view.Equipped)),
                     ("set_s", SetSeconds(_gun)), ("actual_s", Seconds((click ?? now) - _since)), ("verify", click is null ? null : "ok"),
                     ("verify_s", click is { } c ? Seconds(now - c) : null));
-            if (click is not null) _failures = 0;
+            if (click is not null)
+            {
+                _failures = 0;
+                if (_problem)
+                {
+                    Log("recovered", ("failing_s", Math.Round(_failingSeconds)));
+                    Say(config.RecoveredMessage, now);
+                }
+                _problem = false;
+            }
             _gun = view.Equipped;
             _since = click ?? now;
             _clickedAt = _unconfirmed = null;
-            _nextTry = DateTime.MinValue;
+            _nextTry = _pauseUntil = DateTime.MinValue;
         }
 
         if (_clickedAt is { } at)
@@ -176,16 +205,25 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             // A covered slot (tooltip) cannot be judged yet: give it NotFoundSeconds.
             _target = null;
             double limit = view.Equipped == Gun.Unknown ? config.NotFoundSeconds : config.VerifySeconds;
-            if ((now - at).TotalSeconds < limit) return null;
+            if ((now - at).TotalSeconds < limit) return;
             _unconfirmed = at;
-            return Fail("กดเปลี่ยนแล้วแต่ช่องปืนไม่เปลี่ยน", now, at, view.Equipped == Gun.Unknown ? "unreadable" : "unchanged");
+            Fail("กดเปลี่ยนแล้วแต่ช่องปืนไม่เปลี่ยน", now, at, view.Equipped == Gun.Unknown ? "unreadable" : "unchanged");
+            return;
         }
 
         if (!input.IsForeground(game))
         {
             Interrupt();
             _status = WaitForeground;
-            return null;
+            return;
+        }
+
+        if (now < _pauseUntil)
+        {
+            _status = $"ลองใหม่ใน {(int)Math.Ceiling((_pauseUntil - now).TotalSeconds)} วิ";
+            _target = null;
+            _blockedSince = _hiddenSince = null;
+            return;
         }
 
         if (!view.Visible)
@@ -193,16 +231,17 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
             _status = "หาช่องเก็บของ";
             _target = null;
             _hiddenSince ??= now;
-            if ((now - _hiddenSince.Value).TotalSeconds < config.HiddenSeconds) return null;
+            if ((now - _hiddenSince.Value).TotalSeconds < config.HiddenSeconds) return;
             if (!_keyPressed)
             {
-                if (input.UserBusy() || !_queue.PressInventoryKey(input, game, now)) return null;
+                if (input.UserBusy() || !_queue.PressInventoryKey(input, game, now)) return;
                 _keyPressed = true;
                 _blockedSince = now;
                 Log("open_inventory");
-                return null;
+                return;
             }
-            return Blocked("เปิดหน้าช่องเก็บของไม่ได้", now);
+            Blocked("เปิดหน้าช่องเก็บของไม่ได้", now);
+            return;
         }
         _hiddenSince = null;
         _keyPressed = false;
@@ -213,34 +252,50 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         if (_gun == Gun.Unknown)
         {
             _status = "?";
-            return Blocked("อ่านปืนที่ใส่อยู่ไม่ได้", now);
+            Blocked("อ่านปืนที่ใส่อยู่ไม่ได้", now);
+            return;
         }
 
         double left = (_since - now).TotalSeconds + SetSeconds(_gun);
         _status = $"{Thai(_gun)} · {Math.Max(0, (int)Math.Ceiling(left))} วิ";
-        if (now < Due) { _blockedSince = null; return null; }
+        if (now < Due) { _blockedSince = null; return; }
 
-        if (view.Equipped == Gun.Unknown) return Blocked("อ่านปืนที่ใส่อยู่ไม่ได้", now);
-        if (view.OtherAt is not { } target) return Blocked("หาปืนอีกกระบอกไม่เจอ", now);
-        if (input.UserBusy()) return null;   // the next poll tries again
-        return Click(game, target) ? null : Blocked("กดในเกมไม่ได้ (มีหน้าต่างอื่นบัง)", now);
+        if (view.Equipped == Gun.Unknown) Blocked("อ่านปืนที่ใส่อยู่ไม่ได้", now);
+        else if (view.OtherAt is not { } target) Blocked("หาปืนอีกกระบอกไม่เจอ", now);
+        else if (!input.UserBusy() && !Click(game, target)) Blocked("กดในเกมไม่ได้ (มีหน้าต่างอื่นบัง)", now);
     }
 
     /// <summary>Something needed is missing: one failed swap per NotFoundSeconds without a break.</summary>
-    string? Blocked(string reason, DateTime now)
+    void Blocked(string reason, DateTime now)
     {
         _blockedSince ??= now;
-        return (now - _blockedSince.Value).TotalSeconds >= config.NotFoundSeconds ? Fail(reason, now, null, "not clicked") : null;
+        if ((now - _blockedSince.Value).TotalSeconds >= config.NotFoundSeconds) Fail(reason, now, null, "not clicked");
     }
 
-    string? Fail(string reason, DateTime now, DateTime? click, string verify)
+    void Fail(string reason, DateTime now, DateTime? click, string verify)
     {
         _failures++;
         _clickedAt = _blockedSince = null;
+        _keyPressed = false;   // the next try may press "i" once more
         _nextTry = now.AddSeconds(config.RetrySeconds);
         Log("failed", ("reason", reason), ("equipped", Name(_gun)), ("set_s", _gun == Gun.Unknown ? null : SetSeconds(_gun)),
             ("actual_s", _gun == Gun.Unknown ? null : Seconds((click ?? now) - _since)), ("verify", verify), ("in_a_row", _failures));
-        return _failures >= config.MaxFailures ? reason : null;
+        if (_failures < config.MaxFailures) return;
+
+        _failures = 0;
+        _nextTry = _pauseUntil = now.AddSeconds(config.PauseSeconds);
+        if (!_problem)
+        {
+            (_problem, _longReported, _failingSeconds) = (true, false, 0);
+            Log("problem", ("reason", reason));
+            Say(config.ProblemMessage + reason, now);
+        }
+        else if (!_longReported && _failingSeconds > config.LongFailMinutes * 60)
+        {
+            _longReported = true;
+            Log("problem_long", ("reason", reason), ("failing_s", Math.Round(_failingSeconds)));
+            Say(config.LongProblemMessage + reason, now);
+        }
     }
 
     /// <summary>No frame, paused or game not in front: waits for things to appear start again.</summary>
@@ -250,14 +305,29 @@ public sealed class GunSwapper(GunSwapConfig config, IGunInput input, Func<DateT
         _target = null;
     }
 
-    /// <summary>The game window is gone: off, so nothing is typed into the login screen later.</summary>
+    /// <summary>Nothing may be sent now (ship dead, popup being closed): like <see cref="Interrupt"/>, with a status.</summary>
+    public void Suspend(string status)
+    {
+        if (!_on) { _queue.Release(this); return; }
+        Interrupt();
+        _status = _gameGone ? WaitGame : status;
+    }
+
+    /// <summary>The game window is gone: stays on, but sends nothing before <see cref="GameReady"/>, so nothing
+    /// is typed into the login screen.</summary>
     public void GameGone()
     {
         _queue.Release(this);
-        if (!_on) return;
-        On = false;
-        Log("stopped", ("reason", "game window gone"));
+        if (!_on) { _gameGone = false; return; }
+        Interrupt();
+        _status = WaitGame;
+        if (_gameGone) return;
+        _gameGone = _restart = true;   // starts from a clean state when the game is back
+        Log("waiting", ("reason", "game window gone"));
     }
+
+    /// <summary>The game is on screen with the item bar seen and the ship alive for ReadySeconds.</summary>
+    public void GameReady() => _gameGone = false;
 
     void Log(string name, params (string Key, object? Value)[] fields)
     {

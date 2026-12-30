@@ -45,12 +45,7 @@ public sealed class Watcher : IDisposable
     readonly KillDetector _kill;
     readonly ItemDetector _items;
     readonly BuffDetector _expBuff, _blueBuff;
-    // Owner-only buff modes; null without the owner flag.
-    readonly BlueCardMode? _blueMode;
-    readonly MonsterBuffMode? _expMode;
-    readonly BlueCardSlots? _blueSlots;
-    readonly InventoryReader? _cards;
-    DateTime? _readySince;   // item bar on screen and ship alive since then
+    readonly OwnerModes? _owner;   // null without the owner flag
     readonly List<WatchEvent> _hudEvents = [];
     readonly IArmedState[] _armables;
     readonly Dictionary<string, bool> _armed = new(StringComparer.Ordinal), _armedBefore = new(StringComparer.Ordinal);
@@ -90,17 +85,7 @@ public sealed class Watcher : IDisposable
         _frameDetectors = [_death];
         var glyphs = GlyphSet.ParseAll(AppFiles.ReadText(GlyphSet.FileName));
         var icons = IconSet.Parse(AppFiles.ReadText(IconSet.FileName));
-        if (gunInput is not null)
-        {
-            // One queue for all owner-only modes: never two actions at once.
-            var queue = new OwnerActionQueue();
-            GunSwap = new GunSwapper(config.GunSwap, gunInput, queue: queue);
-            _blueMode = new BlueCardMode(config.AutoBuff, gunInput, queue);
-            _expMode = new MonsterBuffMode(config.AutoBuff, gunInput, queue);
-            _blueSlots = new BlueCardSlots(config, icons);
-            _cards = new InventoryReader(config.GunSwap, config.AutoBuff);
-            BuffModes = [_expMode, _blueMode];
-        }
+        if (gunInput is not null) _owner = new OwnerModes(config, gunInput);
         var items = _items = new ItemDetector(config, icons, Readings, Options);
         _level = new LevelDetector(config);
         _kill = new KillDetector(config, glyphs, Readings);
@@ -124,10 +109,13 @@ public sealed class Watcher : IDisposable
     }
 
     /// <summary>Owner-only gun swap; null without the owner flag.</summary>
-    public GunSwapper? GunSwap { get; }
+    public GunSwapper? GunSwap => _owner?.GunSwap;
+
+    /// <summary>Owner-only popup closer; null without the owner flag.</summary>
+    public PopupCloser? PopupCloser => _owner?.Popup;
 
     /// <summary>Owner-only ใบฟ้า / บัพมอน modes; empty without the owner flag.</summary>
-    public IReadOnlyList<BuffMode> BuffModes { get; } = [];
+    public IReadOnlyList<BuffMode> BuffModes => _owner?.BuffModes ?? [];
 
     /// <summary>"ทดสอบ EXP": fed once per poll (idle: one flag check).</summary>
     public ExpTestRunner ExpTest { get; }
@@ -204,7 +192,9 @@ public sealed class Watcher : IDisposable
                 _frameIsCurrent = false;
                 if (_capture.Capture(_hwnd, _frame) != CaptureResult.Ok || _frame.LooksBlank()) return;
                 _haveFrame = _frameIsCurrent = true;
-                Raise(swap.Process(_frame, _lastScale, now, _hwnd));
+                // No other detector runs here, so the death check is made on this frame itself.
+                if (!_death.Armed || _death.Look(_frame, _lastScale).GaugeDead) swap.Suspend("รอยานเกิดใหม่");
+                else Raise(swap.Process(_frame, _lastScale, now, _hwnd));
             }
             ScheduleGunTick();
         }
@@ -231,7 +221,7 @@ public sealed class Watcher : IDisposable
             _frameIsCurrent = false;
             Raise(_drop.Update(hwnd != IntPtr.Zero, now));
 
-            if (hwnd == IntPtr.Zero) { if (_drop.Fired) { GunSwap?.GameGone(); foreach (var m in BuffModes) m.GameGone(); } _unreadable.EndSession(); _stall.EndSession(); NoFrame(new(GameState.NotFound)); return; }
+            if (hwnd == IntPtr.Zero) { if (_drop.Fired) _owner?.GameGone(); _unreadable.EndSession(); _stall.EndSession(); NoFrame(new(GameState.NotFound)); return; }
 
             switch (_capture.Capture(hwnd, _frame))
             {
@@ -248,8 +238,8 @@ public sealed class Watcher : IDisposable
             foreach (var d in _hudDetectors) d.Process(_frame, scale, now, _hudEvents);
             _unreadable.Process(now, _frame.Width, _frame.Height, _hudEvents);
             foreach (var e in _hudEvents) Raise(e);
-            Raise(GunSwap?.Process(_frame, scale, now, hwnd));
-            ProcessBuffModes(scale, now, hwnd);
+            _owner?.Process(_frame, scale, new OwnerPoll(now, hwnd, _death.Look(_frame, scale), !_death.Armed, _items.BarHiddenPolls < StableValue<int>.UnknownAfter,
+                _blueBuff.Present, _blueBuff.Gone(now), _expBuff.Present, _expBuff.Gone(now), _kill.PanelGone(now)), Raise);
             ExpTest.OnFrame(_frame, scale, now, _level.LastLevel, _kill.LastObservation, dead: !_death.Armed);
             Ring.Push(_frame, scale, now);
             _collector?.OnFrame(_frame, scale, now, new AutoInputs(now, scale, _scale.Current, _readingText, _threshold, _unreadable));
@@ -266,24 +256,6 @@ public sealed class Watcher : IDisposable
             Monitor.Exit(_gate);
         }
     }
-
-    /// <summary>Owner-only: after the gun swap, on the normal polls only.</summary>
-    void ProcessBuffModes(HudScale scale, DateTime now, IntPtr game)
-    {
-        if (_blueMode is null || _expMode is null) return;
-        if (!_death.Armed || _items.BarHiddenPolls >= StableValue<int>.UnknownAfter) _readySince = null;
-        else _readySince ??= now;
-        bool ready = _readySince is { } r && (now - r).TotalSeconds >= _config.AutoBuff.ReadySeconds;
-        Raise(WithPicture(_blueMode.Update(new(now, game, _blueBuff.Present, _blueBuff.Gone(now), ready), () => _blueSlots!.First(_frame, scale))));
-        Raise(WithPicture(_expMode.Update(new(now, game, _expBuff.Present, _expBuff.Gone(now), ready), _kill.PanelGone(now), () =>
-        {
-            var v = _cards!.Read(_frame, scale);
-            return new CardView(v.Visible, v.Equipped != Gun.Unknown && v.OtherAt is not null, v.Visible ? _cards.FindCard(_frame) : null, v.Grid);
-        })));
-    }
-
-    WatchEvent? WithPicture(WatchEvent? e) =>
-        e is null ? null : e with { Crop = new System.Drawing.Rectangle(0, 0, _frame.Width, _frame.Height) };
 
     void CopyArmed(Dictionary<string, bool> into)
     {
@@ -374,8 +346,7 @@ public sealed class Watcher : IDisposable
     void ResetHud()
     {
         foreach (var d in _hudDetectors) d.Reset();
-        GunSwap?.Interrupt();
-        _readySince = null;
+        _owner?.Interrupt();
         _unreadable.Interrupt();
     }
 

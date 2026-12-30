@@ -16,12 +16,11 @@ public interface IGunInput
     /// clicked (game not in front, or another window lies over that point).</summary>
     bool DoubleClick(IntPtr game, Point client);
 
+    /// <summary>One left click at a client point (the ✕ of a popup), otherwise like <see cref="DoubleClick"/>.</summary>
+    bool Click(IntPtr game, Point client);
+
     /// <summary>One press of the "i" key. False when the game is not in front.</summary>
     bool PressInventoryKey(IntPtr game);
-
-    /// <summary>One press of the item bar key of a slot (0-based from the left: keys 1..9, then 0).
-    /// False when the game is not in front.</summary>
-    bool PressSlotKey(IntPtr game, int slot);
 
     /// <summary>Mouse wheel over a client point, cursor put back afterwards (notches: negative = down).
     /// False when it was not fully done (game not in front, another window over the point, or the user
@@ -39,7 +38,6 @@ public sealed class SendInputGunInput : IGunInput
     const uint MOVE = 0x0001, LEFTDOWN = 0x0002, LEFTUP = 0x0004, WHEEL = 0x0800, VIRTUALDESK = 0x4000, ABSOLUTE = 0x8000;
     const uint KEYUP = 0x0002, SCANCODE = 0x0008;
     const ushort ScanI = 0x17;   // the physical "i" key, whatever the keyboard language
-    const ushort ScanDigit1 = 0x02;   // physical keys 1..9, 0 = 0x02..0x0B
 
     [StructLayout(LayoutKind.Sequential)]
     struct MouseInput { public int Dx, Dy; public uint Data, Flags, Time; public nint Extra; }
@@ -67,7 +65,11 @@ public sealed class SendInputGunInput : IGunInput
 
     public bool UserBusy() => BusyKeys.Any(k => GetAsyncKeyState(k) < 0);
 
-    public bool DoubleClick(IntPtr game, Point client)
+    public bool DoubleClick(IntPtr game, Point client) => Clicks(game, client, 2);
+
+    public bool Click(IntPtr game, Point client) => Clicks(game, client, 1);
+
+    bool Clicks(IntPtr game, Point client, int count)
     {
         var target = new NativeMethods.POINT { X = client.X, Y = client.Y };
         if (!NativeMethods.ClientToScreen(game, ref target) || !GetCursorPos(out var old)) return false;
@@ -79,7 +81,7 @@ public sealed class SendInputGunInput : IGunInput
             if (!IsForeground(game)) return false;
             // Each button event goes out together with the position, so a moving hand cannot make a
             // click land on a neighbouring item.
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < count; i++)
             {
                 if (i > 0) Thread.Sleep(60);
                 bool down = Send(Move(target), Mouse(LEFTDOWN));
@@ -94,8 +96,6 @@ public sealed class SendInputGunInput : IGunInput
     }
 
     public bool PressInventoryKey(IntPtr game) => Press(game, ScanI);
-
-    public bool PressSlotKey(IntPtr game, int slot) => slot is >= 0 and < 10 && Press(game, (ushort)(ScanDigit1 + slot));
 
     bool Press(IntPtr game, ushort scan)
     {

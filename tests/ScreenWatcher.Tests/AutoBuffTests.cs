@@ -18,7 +18,7 @@ public class AutoBuffTests
     static readonly AutoBuffConfig C = W.AutoBuff;
     static readonly IntPtr Game = 1;
     static readonly DateTime T0 = new(2026, 12, 30, 18, 0, 0);
-    static readonly Point Grid = new(955, 640), CardAt = new(846, 711);
+    static readonly Point Grid = new(955, 640), CardAt = new(846, 711), BlueAt = new(1038, 647);
 
     static Frame Edited(string file, Action<Graphics, Bitmap>? edit = null)
     {
@@ -29,40 +29,27 @@ public class AutoBuffTests
 
     // ---------------------------------------------------------------- pictures (the owner's sample)
 
-    static readonly BlueCardSlots Slots = new(W, IconSet.Load(Path.Combine(AppContext.BaseDirectory, IconSet.FileName)));
-
-    /// <summary>The sample (ใบฟ้า in slots 6, 7, 8) with the bar changed to have it in these slots (1-based) only.</summary>
-    static Frame Bar(params int[] slots) => Edited(Bottom, (g, b) =>
-    {
-        static Rectangle Slot(int n) => new(960 - 161 + 31 * (n - 1), 1080 - 47, 30, 30);
-        using var card = b.Clone(Slot(6), b.PixelFormat);
-        using var navy = new SolidBrush(Color.FromArgb(10, 20, 36));
-        foreach (int n in new[] { 6, 7, 8 }) g.FillRectangle(navy, Rectangle.Inflate(Slot(n), -1, -1));
-        foreach (int n in slots) g.DrawImage(card, Slot(n));
-    });
-
-    [Fact]
-    public void SampleShowsTheItemInSlot6First() => Assert.Equal(5, Slots.First(Edited(Bottom), HudScale.One));
-
+    /// <summary>Any ใบฟ้า item in the grid, never the worn one (right column) or those on the item bar.</summary>
     [Theory]
-    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
-    [InlineData(6)] [InlineData(7)] [InlineData(8)] [InlineData(9)] [InlineData(10)]
-    public void ItemIsFoundInAnySlot(int n) => Assert.Equal(n - 1, Slots.First(Bar(n), HudScale.One));
-
-    [Fact]
-    public void FirstOfSeveralFromTheLeft()
+    [InlineData(Bottom, 910, 615)]                                              // cross-hair over some of them
+    [InlineData(Top, 561, 646)]
+    [InlineData("field-2026-12-30/145226_820_autoBlueCard_full.jpg", 1038, 647)]    // the frame of the failed key press
+    public void BlueItemIsFoundInTheGrid(string file, int x, int y)
     {
-        Assert.Equal(6, Slots.First(Bar(7, 8), HudScale.One));
-        Assert.Equal(1, Slots.First(Bar(10, 2, 7), HudScale.One));
+        var reader = new InventoryReader(W.GunSwap, C);
+        var frame = Edited(file);
+        Assert.True(reader.Read(frame, HudScale.One).Visible);
+        Assert.Equal(new Point(x, y), reader.FindBlueItem(frame));
     }
 
-    /// <summary>The same icon lies in the inventory on this sample: only the item bar counts.</summary>
     [Fact]
-    public void NoneOnTheBar()
+    public void NoBlueItemWithoutOneInTheGrid()
     {
-        Assert.Null(Slots.First(Bar(), HudScale.One));
-        foreach (var s in new[] { HudTestData.Alive1920, HudTestData.SmallB, HudTestData.SmallC, HudTestData.Live1, HudTestData.Kill298 })
-            Assert.Null(Slots.First(s.Load(), s.Scale));
+        var reader = new InventoryReader(W.GunSwap, C);
+        // Rows 4 to 6 of this sample hold all of them.
+        var frame = Edited(Top, (g, _) => g.FillRectangle(Brushes.Black, 412, 636, 322, 94));
+        Assert.True(reader.Read(frame, HudScale.One).Visible);
+        Assert.Null(reader.FindBlueItem(frame));
     }
 
     [Fact]
@@ -92,9 +79,9 @@ public class AutoBuffTests
         bool Send(string what) { Sent.Add(what); OnSent?.Invoke(what); return true; }
         public bool IsForeground(IntPtr game) => Foreground;
         public bool UserBusy() => Busy;
-        public bool DoubleClick(IntPtr game, Point client) => Send(client == CardAt ? "card" : "gun");
+        public bool DoubleClick(IntPtr game, Point client) => Send(client == CardAt ? "card" : client == BlueAt ? "blue" : "gun");
+        public bool Click(IntPtr game, Point client) => Send("x");
         public bool PressInventoryKey(IntPtr game) => Send("i");
-        public bool PressSlotKey(IntPtr game, int slot) => Send("key" + BlueCardMode.Key(slot));
         public bool Wheel(IntPtr game, Point client, int notches)
         {
             Assert.Equal(Grid, client);
@@ -114,7 +101,8 @@ public class AutoBuffTests
         public readonly List<(double At, string What)> Log = [];
         public DateTime Now = T0;
         public bool BluePresent = true, ExpPresent = true, Ready = true, PanelGone = true;
-        public List<int> BlueSlots = [5, 6, 7];
+        /// <summary>Number of ใบฟ้า items on the first and on the last page of the grid.</summary>
+        public int BlueTop = 3, BlueBottom;
         public bool Open = true, AtTop = true, CardThere = true, CardWorks = true, ItemWorks = true, UpWorks = true;
         public Gun Equipped = Gun.Blue;
 
@@ -131,7 +119,7 @@ public class AutoBuffTests
                 if (what == "up" && UpWorks) AtTop = true;
                 if (what == "gun") Equipped = Equipped == Gun.Blue ? Gun.Yellow : Gun.Blue;
                 if (what == "card" && CardWorks) ExpPresent = true;
-                if (what.StartsWith("key")) { BlueSlots.RemoveAt(0); if (ItemWorks) BluePresent = true; }
+                if (what == "blue") { if (AtTop) BlueTop--; else BlueBottom--; if (ItemWorks) BluePresent = true; }
             };
         }
 
@@ -141,10 +129,10 @@ public class AutoBuffTests
             {
                 // One frame per poll, as captured before anything is sent.
                 bool blue = BluePresent, exp = ExpPresent, open = Open, top = AtTop, card = CardThere;
-                int? slot = BlueSlots.Count > 0 ? BlueSlots[0] : null;
+                bool item = (top ? BlueTop : BlueBottom) > 0;
                 var guns = open ? new InventoryView(true, Equipped, top ? new Point(466, 549) : null, default, Grid) : default;
                 if (!Swapper.ClickIfDue(Game) && !Queue.BusyFor(Swapper)) Swapper.Update(guns, Now, Game, default);
-                Note(Blue.Update(new(Now, Game, blue, !blue, Ready), () => slot));
+                Note(Blue.Update(new(Now, Game, blue, !blue, Ready), () => new CardView(open, open && top, open && item ? BlueAt : null, Grid)));
                 Note(Exp.Update(new(Now, Game, exp, !exp, Ready), PanelGone, () => new CardView(open, open && top, open && !top && card ? CardAt : null, Grid)));
             }
         }
@@ -155,72 +143,78 @@ public class AutoBuffTests
 
     // ---------------------------------------------------------------- ใบฟ้า
 
-    [Theory]
-    [InlineData(new[] { 5, 6, 7 }, "key6", "เติมใบฟ้าแล้ว (ช่อง 6)")]
-    [InlineData(new[] { 0 }, "key1", "เติมใบฟ้าแล้ว (ช่อง 1)")]
-    [InlineData(new[] { 9 }, "key0", "เติมใบฟ้าแล้ว (ช่อง 0)")]
-    public void PressesTheFirstSlotOnceTheBuffIsGone(int[] slots, string key, string message)
+    [Fact]
+    public void BlueItemOnTheVisiblePageIsUsedWithoutScrolling()
     {
-        var s = new Sim { BlueSlots = [.. slots] };
+        var s = new Sim();
         s.Blue.On = true;
         s.Poll(20);
         Assert.Empty(s.Input.Sent);
         s.BluePresent = false;
         s.Poll(10);
-        Assert.Equal([key], s.Input.Sent);
-        Assert.Equal([message], s.Texts);
+        Assert.Equal(["blue"], s.Input.Sent);
+        Assert.Equal(["เติมใบฟ้าแล้ว"], s.Texts);
         Assert.Equal("มีบัพ", s.Blue.Status);
+        Assert.False(s.Queue.Holds(s.Blue));
     }
 
     [Fact]
-    public void EachTimeTheNextSlot()
+    public void BlueItemAtTheBottomIsUsedAndTheGridScrolledBack()
     {
-        var s = new Sim();
+        var s = new Sim { BlueTop = 0, BlueBottom = 1, BluePresent = false, Open = false };
         s.Blue.On = true;
-        for (int i = 0; i < 3; i++) { s.BluePresent = false; s.Poll(10); }
-        Assert.Equal(["key6", "key7", "key8"], s.Input.Sent);
-        s.BluePresent = false;
-        s.Poll(10);
-        Assert.Equal(3, s.Input.Sent.Count);
-        Assert.Equal("เติมใบฟ้าไม่สำเร็จ: ไม่มีใบฟ้าในช่องไอเทม", s.Texts[^1]);
+        s.Poll(20);
+        Assert.Equal(["i", "down", "blue", "up"], s.Input.Sent);
+        Assert.True(s.AtTop);
+        Assert.Equal(["เติมใบฟ้าแล้ว"], s.Texts);
     }
 
+    /// <summary>The owner had scrolled down: used where it is seen, then back up to the guns.</summary>
     [Fact]
-    public void NoneLeftIsRepeatedEvery30MinutesUntilSuccess()
+    public void VisiblePageThatIsNotTheTopIsScrolledBackToo()
     {
-        var s = new Sim { BlueSlots = [], BluePresent = false };
+        var s = new Sim { BlueBottom = 1, BluePresent = false, AtTop = false };
         s.Blue.On = true;
-        s.Poll(3 * 1800 - 60);
-        Assert.Equal([3.0, 1803, 3603], s.Messages.Select(m => m.At));
-        Assert.All(s.Texts, t => Assert.StartsWith("เติมใบฟ้าไม่สำเร็จ: ", t));
-        Assert.Empty(s.Input.Sent);
-        s.BlueSlots = [2];                                      // the owner put one on the bar: used at once
-        s.Poll(5);
-        Assert.Equal(["key3"], s.Input.Sent);
-        Assert.Equal("เติมใบฟ้าแล้ว (ช่อง 3)", s.Texts[^1]);
-        s.Poll(4000);
-        Assert.Equal(4, s.Messages.Count);
+        s.Poll(20);
+        Assert.Equal(["blue", "up"], s.Input.Sent);
+        Assert.Equal(["เติมใบฟ้าแล้ว"], s.Texts);
     }
 
     [Fact]
-    public void KeyWithoutABuffIsAFailureAndTheNextTryIs30MinutesLater()
+    public void NoBlueItemAnywhereIsReportedEvery30Minutes()
+    {
+        var s = new Sim { BlueTop = 0, BluePresent = false };
+        s.Blue.On = true;
+        s.Poll(1700);
+        Assert.Equal(["down", "up"], s.Input.Sent);
+        Assert.True(s.AtTop);
+        Assert.Equal(["เติมใบฟ้าไม่สำเร็จ: หาใบฟ้าในช่องเก็บของไม่เจอ"], s.Texts);
+        s.Poll(1850);
+        Assert.Equal(2, s.Messages.Count);
+        Assert.InRange(s.Messages[1].At - s.Messages[0].At, 1800, 1815);
+        s.BlueTop = 1;
+        s.Poll(1850);
+        Assert.Equal("เติมใบฟ้าแล้ว", s.Texts[^1]);
+        Assert.Equal(3, s.Messages.Count);
+    }
+
+    [Fact]
+    public void BlueItemWithoutABuffIsAFailureAndTheNextTryIs30MinutesLater()
     {
         var s = new Sim { ItemWorks = false, BluePresent = false };
         s.Blue.On = true;
         s.Poll(1700);
-        Assert.Equal(["key6"], s.Input.Sent);                   // no second item burnt
-        Assert.StartsWith("เติมใบฟ้าไม่สำเร็จ: กดช่อง 6", Assert.Single(s.Texts));
-        Assert.Equal(C.VerifySeconds, s.Messages[0].At);
+        Assert.Equal(["blue"], s.Input.Sent);                   // no second item burnt
+        Assert.Equal(["เติมใบฟ้าไม่สำเร็จ: กดใบฟ้าแล้วแต่บัพไม่ขึ้น"], s.Texts);
         s.Poll(200);
-        Assert.Equal(["key6", "key7"], s.Input.Sent);
-        Assert.Equal(2, s.Messages.Count);
+        Assert.Equal(["blue", "blue"], s.Input.Sent);
         s.Blue.On = false;
         s.Poll(4000);
         Assert.Equal(2, s.Messages.Count);                      // off: no more messages
     }
 
     [Fact]
-    public void OffAndOnRightAfterTheKeyDoesNotUseASecondItem()
+    public void OffAndOnRightAfterTheClickDoesNotUseASecondItem()
     {
         var s = new Sim { ItemWorks = false, BluePresent = false };
         s.Blue.On = true;
@@ -231,7 +225,7 @@ public class AutoBuffTests
         s.Poll(1);
         s.BluePresent = true;
         s.Poll(20);
-        Assert.Equal(["key6"], s.Input.Sent);
+        Assert.Equal(["blue"], s.Input.Sent);
     }
 
     [Fact]
@@ -251,7 +245,7 @@ public class AutoBuffTests
         Assert.Empty(s.Messages);
         s.Input.Busy = false;
         s.Poll(30);
-        Assert.Equal(["key6", "down", "card", "up"], s.Input.Sent);
+        Assert.Equal(["blue", "down", "card", "up"], s.Input.Sent);
     }
 
     // ---------------------------------------------------------------- บัพมอน
@@ -412,7 +406,7 @@ public class AutoBuffTests
             int down = sent.IndexOf("down");
             Assert.Equal(["down", "card", "up"], sent.Skip(down).Take(3));      // nothing in between
             Assert.Single(sent, x => x == "card");
-            Assert.Single(sent, x => x == "key6");
+            Assert.Single(sent, x => x == "blue");
             Assert.True(s.Swapper.On);                                          // the scrolled grid was no failed swap
             Assert.InRange(sent.Count(x => x == "gun"), 3, 5);
             Assert.Equal(2, s.Messages.Count);
@@ -478,7 +472,7 @@ public class AutoBuffTests
             {
                 using var row = new AlertRow(AlertRowCatalog.Shown(owner: true).Single(r => r.Id == AlertIds.Kill300)) { Width = 424, Height = 180 };
                 row.PerformLayout();
-                string[] longest = ["รอปล่อยเมาส์/ปุ่ม", "ไม่มีใบฟ้าในช่อง", "กำลังกดบัพ...", "ลองใหม่ 18:30", "รอหน้าจอเกม", "หยุดชั่วคราว", GunSwapper.WaitForeground];
+                string[] longest = ["รอปล่อยเมาส์/ปุ่ม", "กำลังเติม...", "รอยานเกิดใหม่", "กำลังกดบัพ...", "ลองใหม่ 18:30", "รอหน้าจอเกม", "หยุดชั่วคราว", GunSwapper.WaitForeground];
                 foreach (var label in row.Controls.OfType<System.Windows.Forms.Label>().Where(l => l.Text.EndsWith("อัตโนมัติ")))
                 {
                     Assert.True(Width(label.Text, label.Font) <= label.Width, label.Text);

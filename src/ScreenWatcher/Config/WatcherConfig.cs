@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ScreenWatcher.Config;
 
 /// <summary>All tunable values. Loaded from detectors.json (the single source of truth).</summary>
-public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar, GunSwapConfig GunSwap, AutoBuffConfig AutoBuff)
+public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar, GunSwapConfig GunSwap, AutoBuffConfig AutoBuff, PopupConfig Popup)
 {
     public const string FileName = "detectors.json";
 
@@ -242,13 +242,19 @@ public sealed record WarPillarConfig(
 /// <summary>Owner-only gun swap (GunSwap/). See the comments in detectors.json "gunSwap".</summary>
 public sealed record GunSwapConfig(
     double BlueSeconds, double YellowSeconds, double VerifySeconds, double RetrySeconds, double NotFoundSeconds,
-    int MaxFailures, double HiddenSeconds, int FastPollMs, double FastWindowSeconds, double TargetMaxAgeSeconds, double SearchSeconds, string StoppedMessage,
+    int MaxFailures, double PauseSeconds, double LongFailMinutes, double HiddenSeconds, int FastPollMs, double FastWindowSeconds, double TargetMaxAgeSeconds, double SearchSeconds, 
+    string ProblemMessage, string LongProblemMessage, string RecoveredMessage,
     int[] EquippedAt, int[] GridAt, int GridPitch, int GridColumns, int GridRows, int[] ClickAt, int[] WindowRect,
     double MaxDistance, int[] LockFrom, int TextMinBright, double TextMinShare, double TextMinContrast,
     string[] Title, int[] TitleAt, string[] Spi, int[] SpiAt, string[] Wp, int[] WpAt, string[] Blue, string[] Yellow);
 
 /// <summary>Owner-only ใบฟ้า / บัพมอน modes (GunSwap/). See the comments in detectors.json "autoBuff".</summary>
 public sealed record AutoBuffConfig(
-    double ReadySeconds, double VerifySeconds, double RepeatMinutes, double NoneSeconds, double StepSeconds, int ScrollNotches, int ScrollTries,
+    double ReadySeconds, double VerifySeconds, double RepeatMinutes, double StepSeconds, int ScrollNotches, int ScrollTries,
     string BlueDoneMessage, string BlueFailedMessage, string ExpDoneMessage, string ExpFailedMessage,
-    string BlueIcon, double CardMaxDistance, int CardFromRow, string[] Card);
+    double CardMaxDistance, int CardFromRow, string[] Card, double BlueItemMaxDistance, string[] BlueItem);
+
+/// <summary>Owner-only popup closer (GunSwap/). See the comments in detectors.json "popup".</summary>
+public sealed record PopupConfig(
+    double GraceSeconds, double CloseSeconds, int CloseX, int OkX, int[] CloseY, int[] BodyX, int MinBright, double MinContrast, double CloseMinShare, double OkMinShare,
+    string[] Close, string[] Ok, int[] DeathTextAt, double DeathTextMinShare, string[] DeathText);

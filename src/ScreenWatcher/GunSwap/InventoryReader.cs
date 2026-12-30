@@ -26,7 +26,7 @@ public sealed class InventoryReader
     HudScale _scale = new(double.NaN, double.NaN);
     Mask _title = null!, _spi = null!, _wp = null!;
     Icon _blue = null!, _yellow = null!;
-    Icon? _card;
+    Icon? _card, _blueItem;
     Point? _last;   // where the window was on the last frame that showed it
 
     /// <summary>Whole-frame searches done so far (~15 ms after a drag, ~140 ms when the window is closed;
@@ -35,7 +35,7 @@ public sealed class InventoryReader
 
     readonly AutoBuffConfig? _buff;
 
-    /// <param name="buff">Also build the บัพมอน card's picture (<see cref="FindCard"/>).</param>
+    /// <param name="buff">Also build the pictures of the บัพมอน card and the ใบฟ้า item (<see cref="FindCard"/>, <see cref="FindBlueItem"/>).</param>
     public InventoryReader(GunSwapConfig config, AutoBuffConfig? buff = null)
     {
         _c = config;
@@ -72,14 +72,19 @@ public sealed class InventoryReader
     }
 
     /// <summary>Where to double-click the บัพมอน card in the window the last <see cref="Read"/> found; null: not in view.</summary>
-    public Point? FindCard(Frame frame)
+    public Point? FindCard(Frame frame) => Find(frame, _card, _buff?.CardMaxDistance ?? 0);
+
+    /// <summary>The same for the first ใบฟ้า item in the grid (the one being worn is outside the grid).</summary>
+    public Point? FindBlueItem(Frame frame) => Find(frame, _blueItem, _buff?.BlueItemMaxDistance ?? 0);
+
+    Point? Find(Frame frame, Icon? item, double maxDistance)
     {
-        if (_last is not { } origin || _card is not { } card) return null;
+        if (_last is not { } origin || item is not { } icon) return null;
         for (int r = 0; r < _c.GridRows; r++)
             for (int k = 0; k < _c.GridColumns; k++)
             {
                 var slot = SlotAt(origin, _c.GridAt, k, r);
-                if (Distance(frame, card, slot, _buff!.CardMaxDistance) <= _buff.CardMaxDistance)
+                if (Distance(frame, icon, slot, maxDistance) <= maxDistance)
                     return new Point(slot.X + _scale.SizeX(_c.ClickAt[0]), slot.Y + _scale.SizeY(_c.ClickAt[1]));
             }
         return null;
@@ -217,7 +222,9 @@ public sealed class InventoryReader
         _wp = BuildMask(_c.Wp);
         _blue = BuildIcon(_c.Blue);
         _yellow = BuildIcon(_c.Yellow);
-        if (_buff is not null) _card = BuildIcon(_buff.Card, _buff.CardFromRow);
+        if (_buff is null) return;
+        _card = BuildIcon(_buff.Card, _buff.CardFromRow);
+        _blueItem = BuildIcon(_buff.BlueItem);
     }
 
     Mask BuildMask(string[] rows)

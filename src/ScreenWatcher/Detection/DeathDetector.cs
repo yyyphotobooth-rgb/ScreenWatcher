@@ -19,6 +19,9 @@ public sealed class DeathDetector(DeathConfig config) : IFrameDetector
 
     public WatchEvent? Process(Frame frame, HudScale scale, DateTime now) => Update(_analyzer.Analyze(frame, scale), now);
 
+    /// <summary>What this frame says, without counting it.</summary>
+    public DeathObservation Look(Frame frame, HudScale scale) => _analyzer.Analyze(frame, scale);
+
     public WatchEvent? Update(DeathObservation o, DateTime now)
     {
         if (!Armed)

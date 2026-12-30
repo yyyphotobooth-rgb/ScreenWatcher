@@ -153,6 +153,8 @@ public sealed class MainForm : Form
         _watcher.EventRaised += OnWatchEvent;
         if (_watcher.GunSwap is { } gunSwap)
             gunSwap.Logged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
+        if (_watcher.PopupCloser is { } popup)
+            popup.Logged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
         foreach (var mode in _watcher.BuffModes)
             mode.Logged += (name, fields) => _diag.Journal.Write("auto_buff", [("mode", mode.AlertId), ("event", name), .. fields]);
         _watcher.Polled += _diag.OnPolled;
@@ -735,7 +737,7 @@ public sealed class MainForm : Form
                     break;
                 case AlertIds.GunSwap:
                     if (_watcher.GunSwap is not { } swap) break;
-                    r.AlertEnabled = swap.On;   // the mode can switch itself off
+                    r.AlertEnabled = swap.On;
                     r.SetNow(swap.On && _watcher.Paused ? "หยุดชั่วคราว" : swap.Status);
                     break;
                 default:
