@@ -583,7 +583,7 @@
     // double-click that equipped it (by hand: after it was first seen); the game refuses a
     // swap for ~20 s after the previous one ("เวลาใช้ซ้ำ"), so neither may go below ~21.
     "blueSeconds": 21,
-    "yellowSeconds": 35,
+    "yellowSeconds": 50,
     "verifySeconds": 2,             // the equipped slot must change within this after the double-click
     "retrySeconds": 1,              // wait before the next try after a failed swap
     "notFoundSeconds": 10,          // gun / inventory not readable this long (tooltip over it...) = one failed swap

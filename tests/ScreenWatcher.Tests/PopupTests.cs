@@ -128,7 +128,7 @@ public class PopupTests
 
     /// <summary>The two incidents: popup over the guns when the swap is due -> one ✕, then the swap itself.</summary>
     [Theory]
-    [InlineData("132543_819_gunSwap_full.jpg", F + "145226_820_autoBlueCard_full.jpg", "from-chat/inventory_gunB_0947.png", 25)]   // yellow equipped, 35 s
+    [InlineData("132543_819_gunSwap_full.jpg", F + "145226_820_autoBlueCard_full.jpg", "from-chat/inventory_gunB_0947.png", 40)]   // yellow equipped, 50 s
     [InlineData("144042_813_gunSwap_full.jpg", "from-chat/inventory_gunB_0947.png", F + "145226_820_autoBlueCard_full.jpg", 12)]     // blue equipped, 21 s
     public void FieldPopupIsClosedOnceAndTheSwapGoesOn(string file, string before, string after, int polls)
     {
@@ -158,8 +158,8 @@ public class PopupTests
         var s = new Sim(Open);
         s.Modes.GunSwap.On = true;
         s.Poll(3);
-        s.Frame = Load(F + "132543_819_gunSwap_full.jpg");     // yellow: due 35 s after the start
-        s.Poll(25);
+        s.Frame = Load(F + "132543_819_gunSwap_full.jpg");     // yellow: due 50 s after the start
+        s.Poll(40);
         Assert.Empty(s.Input.Sent);
         s.Poll(10);
         Assert.Equal("x", s.Input.What[0]);
@@ -324,7 +324,7 @@ public class PopupTests
         Assert.False(s.Modes.BuffModes[0].On);
         s.Poll(9);
         Assert.Equal(GunSwapper.WaitGame, s.Modes.GunSwap.Status);
-        s.Poll(50);
+        s.Poll(65);
         Assert.Contains("double", s.Input.What);
     }
 }

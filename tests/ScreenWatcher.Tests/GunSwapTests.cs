@@ -240,17 +240,17 @@ public class GunSwapTests
     [InlineData(0.4, 0.02)]
     [InlineData(1.0, 0.15)]
     [InlineData(1.9, 0.1)]
-    public void ClicksLandAt21And35AfterThePreviousClick(double swapLag, double pollCost)
+    public void ClicksLandAt21And50AfterThePreviousClick(double swapLag, double pollCost)
     {
         var s = new Sim { SwapLag = swapLag, PollCost = pollCost };
-        s.Poll(300);
+        s.Poll(450);
         Near(21, (s.ClickTimes[0] - T0).TotalSeconds);
         Assert.True(s.Intervals.Length >= 8);
-        for (int i = 0; i < s.Intervals.Length; i++) Near(i % 2 == 0 ? 35 : 21, s.Intervals[i]);
-        Near((s.Intervals.Length + 1) / 2 * 35 + s.Intervals.Length / 2 * 21, s.Intervals.Sum());   // no drift
+        for (int i = 0; i < s.Intervals.Length; i++) Near(i % 2 == 0 ? 50 : 21, s.Intervals[i]);
+        Near((s.Intervals.Length + 1) / 2 * 50 + s.Intervals.Length / 2 * 21, s.Intervals.Sum());   // no drift
         Assert.Null(s.Stopped);
         Assert.StartsWith("swap by=auto from=blue to=yellow set_s=21 actual_s=21", s.Journal[0]);
-        Assert.StartsWith("swap by=auto from=yellow to=blue set_s=35 actual_s=35", s.Journal[1]);
+        Assert.StartsWith("swap by=auto from=yellow to=blue set_s=50 actual_s=50", s.Journal[1]);
         Assert.All(s.Journal, j => Assert.Contains("verify=ok verify_s=", j));
     }
 
@@ -259,12 +259,12 @@ public class GunSwapTests
     {
         var s = new Sim();
         s.Poll(120);
-        var click = s.ClickTimes[0];                              // the next one is due 35 s later
+        var click = s.ClickTimes[0];                              // the next one is due 50 s later
         Assert.InRange(s.PollsBetween(T0, 1, 17), 15, 17);        // 1/s
         Assert.InRange(s.PollsBetween(click, -2, 0), 7, 10);      // 4/s before it is due
         Assert.InRange(s.PollsBetween(click, 0, 1.2), 1, 5);      // while verifying
-        Assert.InRange(s.PollsBetween(click, 2, 31), 28, 30);     // 1/s again
-        Assert.InRange(s.PollsBetween(click, 33, 35), 7, 10);
+        Assert.InRange(s.PollsBetween(click, 2, 46), 43, 45);     // 1/s again
+        Assert.InRange(s.PollsBetween(click, 48, 50), 7, 10);
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public class GunSwapTests
         Assert.StartsWith("failed ", s.Journal[0]);
         Assert.Contains("set_s=21 actual_s=21", s.Journal[0]);
         Assert.Contains("verify=unchanged in_a_row=1", s.Journal[0]);
-        Near(35, s.Intervals[1]);                                 // from the click that worked
+        Near(50, s.Intervals[1]);                                 // from the click that worked
         Assert.True(s.Swapper.On);
     }
 
@@ -303,8 +303,8 @@ public class GunSwapTests
     public void LateSwapCountsFromItsClick()
     {
         var s = new Sim { SwapLag = 2.5 };
-        s.Poll(70);
-        Near(35, s.Intervals[0]);
+        s.Poll(85);
+        Near(50, s.Intervals[0]);
         Assert.Contains(s.Journal, j => j.StartsWith("swap by=auto from=blue to=yellow"));
         Assert.DoesNotContain(s.Journal, j => j.Contains("by=hand"));
         Assert.True(s.Swapper.On);
@@ -326,7 +326,7 @@ public class GunSwapTests
         var s = new Sim();
         s.Poll(15);
         s.Equipped = Gun.Yellow;
-        Near(35, s.SecondsToClick());
+        Near(50, s.SecondsToClick());
         Assert.Contains("swap by=hand from=blue to=yellow set_s=21 actual_s=15", s.Journal[0]);
         Assert.Single(s.Input.Clicks);
 
@@ -499,9 +499,9 @@ public class GunSwapTests
         var swapper = new GunSwapper(C, input, () => now) { On = true };
         var log = new List<string>();
         swapper.Logged += (n, _) => log.Add(n);
-        for (int t = 0; t <= 35; t++) Assert.Null(swapper.Process(yellow, HudScale.One, now = T0.AddSeconds(t), Game));
+        for (int t = 0; t <= 50; t++) Assert.Null(swapper.Process(yellow, HudScale.One, now = T0.AddSeconds(t), Game));
         Assert.InRange(Assert.Single(input.Clicks).X, 464, 467);   // the blue gun in grid slot 2
-        for (int t = 36; t <= 57; t++) Assert.Null(swapper.Process(blue, HudScale.One, now = T0.AddSeconds(t), Game));
+        for (int t = 51; t <= 72; t++) Assert.Null(swapper.Process(blue, HudScale.One, now = T0.AddSeconds(t), Game));
         Assert.Equal(2, input.Clicks.Count);
         Assert.Equal(["swap"], log);
     }
