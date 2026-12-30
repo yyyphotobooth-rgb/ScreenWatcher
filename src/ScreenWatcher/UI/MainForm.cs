@@ -9,6 +9,7 @@ using ScreenWatcher.Config;
 using ScreenWatcher.Detection;
 using ScreenWatcher.Diagnostics;
 using ScreenWatcher.ExpTest;
+using ScreenWatcher.GunSwap;
 using ScreenWatcher.Imaging;
 using ScreenWatcher.Logging;
 
@@ -109,7 +110,8 @@ public sealed class MainForm : Form
         ShowInTaskbar = true;
         ClientSize = new Size(S(460), S(800));
 
-        _watcher = new Watcher(config);
+        // Owner-only gun swap: without the flag file nothing of it is created.
+        _watcher = new Watcher(config, OwnerFeatures.Enabled(AppSettings.DataRoot) ? new SendInputGunInput() : null);
         var d = config.Diagnostics;
         _diag = new DiagnosticsHub(config,
             new Journal(AppSettings.JournalRoot, (long)(d.JournalMaxMegabytes * 1024 * 1024), _log.Scrub),
@@ -150,6 +152,8 @@ public sealed class MainForm : Form
 
         _watcher.StatusChanged += s => { _diag.OnStatus(s); OnUi(UpdateGameTile); };
         _watcher.EventRaised += OnWatchEvent;
+        if (_watcher.GunSwap is { } gunSwap)
+            gunSwap.Logged += (name, fields) => _diag.Journal.Write("gun_swap", [("event", name), .. fields]);
         _watcher.Polled += _diag.OnPolled;
         _watcher.Rearmed += _diag.OnRearmed;
         _watcher.UnreadableRecovered += _diag.OnUnreadableRecovered;
@@ -210,7 +214,8 @@ public sealed class MainForm : Form
 
         // Everything below the table: gap, buttons, gap, last-alert line, bottom padding.
         int below = S(14) + S(44) + S(10) + S(44) + S(14) + S(22) + pad;
-        int rowsH = AlertRowCatalog.All.Sum(s => S(s.Height));
+        var shown = AlertRowCatalog.Shown(owner: _watcher.GunSwap is not null);
+        int rowsH = shown.Sum(s => S(s.Height));
         // One page: the whole list is shown when the screen is tall enough; only on a short screen
         // the list gets its own scroll bar (the rest of the window stays put).
         var work = Screen.FromPoint(Location).WorkingArea;
@@ -222,13 +227,18 @@ public sealed class MainForm : Form
         int rowW = scroll ? tableW - SystemInformation.VerticalScrollBarWidth : tableW;
 
         int ry = 0;
-        foreach (var spec in AlertRowCatalog.All)
+        foreach (var spec in shown)
         {
             var row = new AlertRow(spec);
             int rh = S(spec.Height);
             row.SetBounds(0, ry, rowW, rh);
             ry += rh;
-            if (spec.Implemented)
+            if (spec.Id == AlertIds.GunSwap)
+            {
+                // The mode's switch: off at every start, never written to the settings.
+                row.AlertToggled += (_, on) => SetGunSwap(on);
+            }
+            else if (spec.Implemented)
             {
                 row.AlertEnabled = _settings.IsAlertEnabled(spec.Id);
                 _watcher.Options.SetEnabled(spec.Id, row.AlertEnabled);
@@ -327,6 +337,15 @@ public sealed class MainForm : Form
         _testMain.Click += async (_, _) => await TestSendAsync();
         _expButton.Click += async (_, _) => await ExpButtonAsync();
         _openSettings.Click += (_, _) => ShowPage(settings: true);
+    }
+
+    void SetGunSwap(bool on)
+    {
+        if (_watcher.GunSwap is not { } swap || swap.On == on) return;
+        swap.On = on;
+        _log.Write($"Gun swap: {(on ? "on" : "off")}");
+        _diag.OnSetting("gun_swap", on);
+        UpdateRows();
     }
 
     int ButtonWidth(DarkButton b) => TextRenderer.MeasureText(b.Text, b.Font).Width + S(32);
@@ -709,6 +728,11 @@ public sealed class MainForm : Form
                     if (_watcher.DropActive) r.SetNow("หลุด", Theme.Error);
                     else if (st is GameState.Found or GameState.Minimized or GameState.Blank or GameState.CaptureFailed) r.SetNow("ปกติ");
                     else r.SetNow("—");
+                    break;
+                case AlertIds.GunSwap:
+                    if (_watcher.GunSwap is not { } swap) break;
+                    r.AlertEnabled = swap.On;   // the mode can switch itself off
+                    r.SetNow(swap.On && _watcher.Paused ? "หยุดชั่วคราว" : swap.Status);
                     break;
                 default:
                     // HUD rows: the watcher keeps the latest stable reading per row.

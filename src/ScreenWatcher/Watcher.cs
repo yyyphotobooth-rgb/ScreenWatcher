@@ -5,6 +5,7 @@ using ScreenWatcher.Detection;
 using ScreenWatcher.Detection.Hud;
 using ScreenWatcher.Diagnostics;
 using ScreenWatcher.ExpTest;
+using ScreenWatcher.GunSwap;
 using ScreenWatcher.Imaging;
 
 namespace ScreenWatcher;
@@ -69,9 +70,12 @@ public sealed class Watcher : IDisposable
     /// </summary>
     public event Action<WatchEvent, Frame?, HudScale>? EventRaised;
 
-    public Watcher(WatcherConfig config)
+    /// <param name="gunInput">Owner feature only (<see cref="OwnerFeatures"/>): creates the gun swap.
+    /// Null for everyone else: the watcher is then strictly read-only toward the game.</param>
+    public Watcher(WatcherConfig config, IGunInput? gunInput = null)
     {
         _config = config;
+        if (gunInput is not null) GunSwap = new GunSwapper(config.GunSwap, gunInput);
         _finder = new GameWindowFinder(config.Window);
         _drop = new GameDropDetector(config.Drop);
         _death = new DeathDetector(config.Death);
@@ -105,6 +109,9 @@ public sealed class Watcher : IDisposable
         CopyArmed(_armedBefore);
         ResetHud();
     }
+
+    /// <summary>Owner-only gun swap; null without the owner flag.</summary>
+    public GunSwapper? GunSwap { get; }
 
     /// <summary>"ทดสอบ EXP": fed once per poll (idle: one flag check).</summary>
     public ExpTestRunner ExpTest { get; }
@@ -186,7 +193,7 @@ public sealed class Watcher : IDisposable
             IntPtr hwnd = _finder.Find();
             Raise(_drop.Update(hwnd != IntPtr.Zero, now));
 
-            if (hwnd == IntPtr.Zero) { _unreadable.EndSession(); _level.EndSession(); _stall.EndSession(); NoFrame(new(GameState.NotFound)); return; }
+            if (hwnd == IntPtr.Zero) { if (_drop.Fired) GunSwap?.GameGone(); _unreadable.EndSession(); _level.EndSession(); _stall.EndSession(); NoFrame(new(GameState.NotFound)); return; }
 
             switch (_capture.Capture(hwnd, _frame))
             {
@@ -204,6 +211,7 @@ public sealed class Watcher : IDisposable
             _quest.Process(_frame, scale, now, _hudEvents);
             _unreadable.Process(now, _frame.Width, _frame.Height, _hudEvents);
             foreach (var e in _hudEvents) Raise(e);
+            Raise(GunSwap?.Process(_frame, scale, now, hwnd));
             ExpTest.OnFrame(_frame, scale, now, _level.LastLevel, _kill.LastObservation, dead: !_death.Armed);
             Ring.Push(_frame, scale, now);
             _collector?.OnFrame(_frame, scale, now, new AutoInputs(now, scale, _scale.Current, _readingText, _threshold, _unreadable));
@@ -306,6 +314,7 @@ public sealed class Watcher : IDisposable
     void ResetHud()
     {
         foreach (var d in _hudDetectors) d.Reset();
+        GunSwap?.Interrupt();
         _unreadable.Interrupt();
         _quest?.Interrupt();
     }

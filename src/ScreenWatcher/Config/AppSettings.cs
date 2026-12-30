@@ -143,6 +143,8 @@ public static class AlertIds
     public const string ExpStall = "expStall";
     public const string WarPillar = "warPillar";
     public const string Unreadable = "unreadable";
+    /// <summary>Owner-only gun swap row (GunSwap/): on/off is never saved.</summary>
+    public const string GunSwap = "gunSwap";
 
     public static string For(WatchEvent e) => e.AlertId ?? e.Kind switch
     {

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ScreenWatcher.Config;
 
 /// <summary>All tunable values. Loaded from detectors.json (the single source of truth).</summary>
-public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, AmmoConfig Ammo, FuelConfig Fuel, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, QuestPanelConfig QuestPanel, InventoryConfig Inventory, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar)
+public sealed record WatcherConfig(int PollIntervalMs, WindowConfig Window, DropConfig Drop, HudScaleConfig HudScale, DeathConfig Death, CollectConfig Collect, AlertsConfig Alerts, AmmoConfig Ammo, FuelConfig Fuel, KillConfig Kill, ItemsConfig Items, DiagnosticsConfig Diagnostics, UnreadableConfig Unreadable, QuestPanelConfig QuestPanel, InventoryConfig Inventory, LevelConfig Level, ExpTestConfig ExpTest, ExpStallConfig ExpStall, BuffConfig ExpCard, WarPillarConfig WarPillar, BuffConfig BlueCard, BuffBarConfig BuffBar, GunSwapConfig GunSwap)
 {
     public const string FileName = "detectors.json";
 
@@ -283,3 +283,12 @@ public sealed record WarPillarConfig(
     int BarBorderMaxLum, int BarBorderMinBlue, int BarLightMinLum, int FillMinRed, int FillMinRedOverBlue, int FillMaxGreenOverRed,
     int HpRiseTolerance, int StackPitchY = 0, int StackMax = 0,
     int LineMinContrast = 40, int BarMinContrast = 50, int TimerMaxGap = 8, double MissingGraceSeconds = 5);
+
+
+/// <summary>Owner-only gun swap (GunSwap/). See the comments in detectors.json "gunSwap".</summary>
+public sealed record GunSwapConfig(
+    double BlueSeconds, double YellowSeconds, double VerifySeconds, double RetrySeconds, double NotFoundSeconds,
+    int MaxFailures, int HiddenPolls, string StoppedMessage,
+    int[] EquippedAt, int[] GridAt, int GridPitch, int GridColumns, int GridRows, int[] ClickAt, int[] WindowRect,
+    double MaxDistance, int[] LockFrom, int TextMinBright, double TextMinShare, double TextMinContrast,
+    string[] Title, int[] TitleAt, string[] Spi, int[] SpiAt, string[] Wp, int[] WpAt, string[] Blue, string[] Yellow);

@@ -54,6 +54,13 @@ public static class AlertRowCatalog
         new(AlertIds.Unreadable, "อ่านค่าไม่ได้เกิน", Implemented: true, "วินาที", 10, MaxThreshold: 3600, MinThreshold: 1),
     ];
 
+    /// <summary>Owner-only mode row (GunSwap/), added under the list when the owner flag exists. Its
+    /// checkbox is the mode's on/off (never saved, always off at start), not an alert setting.</summary>
+    public static readonly AlertRowSpec GunSwap = new(AlertIds.GunSwap, "เปลี่ยนปืนอัตโนมัติ", Implemented: true, WideNow: true);
+
+    /// <summary>The rows the main window shows.</summary>
+    public static IReadOnlyList<AlertRowSpec> Shown(bool owner) => owner ? [.. All, GunSwap] : All;
+
     public static AlertRowSpec Get(string id) => All.First(r => r.Id == id);
 
     /// <summary>The threshold in use for a row: the saved one when valid, else the default.</summary>

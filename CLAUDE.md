@@ -10,6 +10,11 @@ Discord bot (Discord.Net, runs inside the app).
   capture only. No input simulation, no DLL injection, no memory reading, no hooks into the game
   process. The game runs an anti-cheat ("KAZE Guard"). If capture is blocked, stop and report;
   never work around it.
+  **Single exception (owner's decision, 2026-12-30; the game staff confirmed input automation is
+  allowed): the owner-only, opt-in gun swap in `src/ScreenWatcher/GunSwap`** may send mouse/keyboard
+  events with SendInput. Nothing else may, and the rest of the rule holds there too (no injection,
+  memory reading, hooks or focus stealing). It exists only with the owner flag file, is off at every
+  start, and its input code stays in `GunInput.cs`. Never extend it without the owner's explicit word.
 - Keep CPU and RAM minimal (1 poll/second, reuse buffers, no per-tick allocations of frames).
 - Test only what a task touches. No full build matrix, no publish.
 - Never release or delete anything without the owner's explicit word. Pushing to origin main
@@ -54,6 +59,16 @@ Discord bot (Discord.Net, runs inside the app).
   row darker than the row under the bar). Timer fallback when icon art touches the band: each glyph
   matched in its own box (ink + 4-neighbour halo, hollows ignored). Pillars and a pending HP drop
   survive polls without the panel; the row keeps its value for missingGraceSeconds (5).
+- `src/ScreenWatcher/GunSwap`: owner-only "เปลี่ยนปืนอัตโนมัติ" (detectors.json `gunSwap`). Gate:
+  `%LOCALAPPDATA%\ScreenWatcher\owner-features.flag` read once at start (`OwnerFeatures`); without it
+  `Watcher.GunSwap` is null and there is no row. Never tell friends about it, never saved as on.
+  `InventoryReader` finds the INVENTORY window anywhere (title text, else SPI + WP labels) and matches
+  both 26x26 gun icons (equipped slot + grid; lock badge corner not compared; same gun 0.0, other gun
+  18.4). `GunSwapper`: blue 21 s, yellow 35 s since the equipped gun last changed (by hand too), then
+  double-click the other gun, verify within 2 s; inventory closed -> "i" once; only while the game is
+  in front and the user holds no mouse button / Shift / Ctrl / Alt; 2 failed swaps in a row -> off +
+  Discord message; game window gone -> off. The game refuses a swap for ~20 s after the last one
+  ("เวลาใช้ซ้ำ"), so no timer below ~21 s. Journal: `gun_swap`. Tests always fake `IGunInput`.
 - `src/ScreenWatcher/Collection`: optional "Collect data" mode (HUD crops + full frames saved to
   %LOCALAPPDATA%\ScreenWatcher\collect, size-capped; writes on a background thread).
 - `src/ScreenWatcher/Diagnostics`: field-trial diagnostics, all under %LOCALAPPDATA%\ScreenWatcher:

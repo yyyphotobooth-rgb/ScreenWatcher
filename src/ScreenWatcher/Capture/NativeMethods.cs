@@ -6,6 +6,7 @@ namespace ScreenWatcher.Capture;
 /// <summary>
 /// Read-only OS calls only: window enumeration and window geometry (capture is Windows.Graphics.Capture).
 /// Nothing here sends input to, injects into, or reads memory of the game process.
+/// (The one exception to "no input", the owner-only gun swap, has its own calls in GunSwap/GunInput.cs.)
 /// </summary>
 internal static partial class NativeMethods
 {
